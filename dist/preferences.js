@@ -1,42 +1,40 @@
 const prefix = 'dsh-built-in-browser.auto.';
+const setting = prefix + 'enabled';
 export class Preferences {
-    sessions = new Map();
-    defaults = new Set();
+    sessions = new Set();
+    automatic = true;
     constructor() {
-        for (const key of ['execute', 'send']) {
-            try {
-                if (localStorage.getItem(prefix + key) === 'true')
-                    this.defaults.add(key);
-            }
-            catch {
-                // Storage may be disabled in an isolated desktop profile.
-            }
-        }
-    }
-    enabled(key, session) {
-        return this.defaults.has(key) || Boolean(session && this.sessions.get(session)?.has(key));
-    }
-    allowSession(session) {
-        this.sessions.set(session, new Set(['execute', 'send']));
-    }
-    setDefault(key, value) {
-        if (value)
-            this.defaults.add(key);
-        else
-            this.defaults.delete(key);
-        for (const permissions of this.sessions.values())
-            permissions.delete(key);
         try {
-            localStorage.setItem(prefix + key, String(value));
+            const current = localStorage.getItem(setting);
+            if (current !== null) {
+                this.automatic = current === 'true';
+                return;
+            }
+            // Preserve explicit opt-outs and avoid expanding partial legacy grants.
+            const legacy = ['execute', 'send'].map(key => localStorage.getItem(prefix + key));
+            if (legacy.some(value => value !== null)) {
+                this.automatic = legacy.every(value => value === 'true');
+            }
         }
         catch {
-            // Retain the selected mode in this renderer until it closes.
+            // Use the built-in default when desktop storage is unavailable.
         }
     }
-    reset() {
+    enabled(session) {
+        return this.automatic || (session !== undefined && this.sessions.has(session));
+    }
+    allowSession(session) {
+        this.sessions.add(session);
+    }
+    setDefault(value) {
+        this.automatic = value;
         this.sessions.clear();
-        this.setDefault('execute', false);
-        this.setDefault('send', false);
+        try {
+            localStorage.setItem(setting, String(value));
+        }
+        catch {
+            // Keep the selected mode in this renderer until it closes.
+        }
     }
 }
 export function needsReview(key, text) {

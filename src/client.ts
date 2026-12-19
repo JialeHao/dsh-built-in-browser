@@ -38,7 +38,7 @@ function currentSession(sidebar: Sidebar) {
 function review(text: string, signal: AbortSignal, action: boolean, preferences: Preferences, sessionKey: string) {
   const key = action ? 'execute' : 'send'
   const sensitive = needsReview(key, text)
-  if (!sensitive && preferences.enabled(key, sessionKey)) return text
+  if (!sensitive && preferences.enabled(sessionKey)) return text
   const dialog = document.createElement('dialog')
   const label = document.createElement('p')
   label.textContent = action ? '允许在当前 DSH 右侧栏执行以下操作吗？' : '允许将以下网页文字发送给当前 DSH 会话的模型吗？请先删除敏感内容。'

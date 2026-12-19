@@ -30,36 +30,37 @@ module.exports = __toCommonJS(client_exports);
 
 // src/preferences.ts
 var prefix = "dsh-built-in-browser.auto.";
+var setting = prefix + "enabled";
 var Preferences = class {
-  sessions = /* @__PURE__ */ new Map();
-  defaults = /* @__PURE__ */ new Set();
+  sessions = /* @__PURE__ */ new Set();
+  automatic = true;
   constructor() {
-    for (const key of ["execute", "send"]) {
-      try {
-        if (localStorage.getItem(prefix + key) === "true") this.defaults.add(key);
-      } catch {
-      }
-    }
-  }
-  enabled(key, session) {
-    return this.defaults.has(key) || Boolean(session && this.sessions.get(session)?.has(key));
-  }
-  allowSession(session) {
-    this.sessions.set(session, /* @__PURE__ */ new Set(["execute", "send"]));
-  }
-  setDefault(key, value) {
-    if (value) this.defaults.add(key);
-    else this.defaults.delete(key);
-    for (const permissions of this.sessions.values()) permissions.delete(key);
     try {
-      localStorage.setItem(prefix + key, String(value));
+      const current = localStorage.getItem(setting);
+      if (current !== null) {
+        this.automatic = current === "true";
+        return;
+      }
+      const legacy = ["execute", "send"].map((key) => localStorage.getItem(prefix + key));
+      if (legacy.some((value) => value !== null)) {
+        this.automatic = legacy.every((value) => value === "true");
+      }
     } catch {
     }
   }
-  reset() {
+  enabled(session) {
+    return this.automatic || session !== void 0 && this.sessions.has(session);
+  }
+  allowSession(session) {
+    this.sessions.add(session);
+  }
+  setDefault(value) {
+    this.automatic = value;
     this.sessions.clear();
-    this.setDefault("execute", false);
-    this.setDefault("send", false);
+    try {
+      localStorage.setItem(setting, String(value));
+    } catch {
+    }
   }
 };
 function needsReview(key, text) {
@@ -74,33 +75,29 @@ function registerSettings(slots, preferences) {
   const name = "plugins.bundle.config";
   slots.inject(name, () => slots.register({ name, key: "dsh-built-in-browser" }, function Settings() {
     const { createElement: h, useState } = require("react");
-    const [revision, refresh] = useState(0);
-    function toggle(key, title) {
-      return h(
+    const [automatic, setAutomatic] = useState(preferences.enabled());
+    return h(
+      "section",
+      null,
+      h(
         "label",
         { style: { display: "block", marginBlock: 10 } },
         h("input", {
           type: "checkbox",
-          checked: preferences.enabled(key),
+          checked: automatic,
           onChange(event) {
-            preferences.setDefault(key, event.currentTarget.checked);
-            refresh(revision + 1);
+            const checked = event.currentTarget.checked;
+            preferences.setDefault(checked);
+            setAutomatic(checked);
           }
         }),
-        " " + title
-      );
-    }
-    return h(
-      "section",
-      null,
-      h("strong", null, "\u6D4F\u89C8\u5668\u81EA\u52A8\u5316 \xB7 \u6240\u6709\u4F1A\u8BDD\u9ED8\u8BA4\u8BBE\u7F6E"),
-      toggle("execute", "\u81EA\u52A8\u6267\u884C\u6253\u5F00\u7F51\u9875\u3001\u8F93\u5165\u548C\u70B9\u51FB"),
-      toggle("send", "\u81EA\u52A8\u5C06\u7F51\u9875\u6B63\u6587\u548C\u5143\u7D20\u5217\u8868\u53D1\u9001\u7ED9\u6A21\u578B"),
-      h("p", null, "\u81EA\u52A8\u53D1\u9001\u53EF\u80FD\u5305\u542B\u79C1\u5BC6\u9875\u9762\u5185\u5BB9\u3002\u4EC5\u5728\u53EF\u4FE1\u9875\u9762\u4F7F\u7528\u3002"),
+        " \u81EA\u52A8\u6267\u884C\u6D4F\u89C8\u5668\u64CD\u4F5C\u5E76\u53D1\u9001\u7F51\u9875\u5185\u5BB9"
+      ),
+      h("p", null, "\u5F00\u542F\u540E\uFF0C\u6D4F\u89C8\u5668\u4F1A\u81EA\u52A8\u6253\u5F00\u7F51\u9875\u3001\u8F93\u5165\u3001\u70B9\u51FB\uFF0C\u5E76\u5C06\u9875\u9762\u6B63\u6587\u548C\u5143\u7D20\u5217\u8868\u53D1\u9001\u7ED9\u6A21\u578B\u3002\u4EC5\u5728\u53EF\u4FE1\u9875\u9762\u4F7F\u7528\u3002"),
       h("button", { type: "button", onClick() {
-        preferences.reset();
-        refresh(revision + 1);
-      } }, "\u6062\u590D\u9010\u6B21\u786E\u8BA4\uFF08\u5305\u62EC\u672C\u7A97\u53E3\u4E34\u65F6\u6388\u6743\uFF09")
+        preferences.setDefault(false);
+        setAutomatic(false);
+      } }, "\u6062\u590D\u9010\u6B21\u786E\u8BA4\u5E76\u6E05\u9664\u672C\u7A97\u53E3\u4E34\u65F6\u6388\u6743")
     );
   }));
 }
@@ -264,7 +261,7 @@ function currentSession(sidebar) {
 function review(text, signal, action, preferences, sessionKey) {
   const key = action ? "execute" : "send";
   const sensitive = needsReview(key, text);
-  if (!sensitive && preferences.enabled(key, sessionKey)) return text;
+  if (!sensitive && preferences.enabled(sessionKey)) return text;
   const dialog = document.createElement("dialog");
   const label = document.createElement("p");
   label.textContent = action ? "\u5141\u8BB8\u5728\u5F53\u524D DSH \u53F3\u4FA7\u680F\u6267\u884C\u4EE5\u4E0B\u64CD\u4F5C\u5417\uFF1F" : "\u5141\u8BB8\u5C06\u4EE5\u4E0B\u7F51\u9875\u6587\u5B57\u53D1\u9001\u7ED9\u5F53\u524D DSH \u4F1A\u8BDD\u7684\u6A21\u578B\u5417\uFF1F\u8BF7\u5148\u5220\u9664\u654F\u611F\u5185\u5BB9\u3002";

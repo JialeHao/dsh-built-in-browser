@@ -1,44 +1,45 @@
 export type Permission = 'execute' | 'send'
 
 const prefix = 'dsh-built-in-browser.auto.'
+const setting = prefix + 'enabled'
 
 export class Preferences {
-  private sessions = new Map<string, Set<Permission>>()
-  private defaults = new Set<Permission>()
+  private sessions = new Set<string>()
+  private automatic = true
 
   constructor() {
-    for (const key of ['execute', 'send'] as const) {
-      try {
-        if (localStorage.getItem(prefix + key) === 'true') this.defaults.add(key)
-      } catch {
-        // Storage may be disabled in an isolated desktop profile.
+    try {
+      const current = localStorage.getItem(setting)
+      if (current !== null) {
+        this.automatic = current === 'true'
+        return
       }
+      // Preserve explicit opt-outs and avoid expanding partial legacy grants.
+      const legacy = ['execute', 'send'].map(key => localStorage.getItem(prefix + key))
+      if (legacy.some(value => value !== null)) {
+        this.automatic = legacy.every(value => value === 'true')
+      }
+    } catch {
+      // Use the built-in default when desktop storage is unavailable.
     }
   }
 
-  enabled(key: Permission, session?: string) {
-    return this.defaults.has(key) || Boolean(session && this.sessions.get(session)?.has(key))
+  enabled(session?: string) {
+    return this.automatic || (session !== undefined && this.sessions.has(session))
   }
 
   allowSession(session: string) {
-    this.sessions.set(session, new Set(['execute', 'send']))
+    this.sessions.add(session)
   }
 
-  setDefault(key: Permission, value: boolean) {
-    if (value) this.defaults.add(key)
-    else this.defaults.delete(key)
-    for (const permissions of this.sessions.values()) permissions.delete(key)
-    try {
-      localStorage.setItem(prefix + key, String(value))
-    } catch {
-      // Retain the selected mode in this renderer until it closes.
-    }
-  }
-
-  reset() {
+  setDefault(value: boolean) {
+    this.automatic = value
     this.sessions.clear()
-    this.setDefault('execute', false)
-    this.setDefault('send', false)
+    try {
+      localStorage.setItem(setting, String(value))
+    } catch {
+      // Keep the selected mode in this renderer until it closes.
+    }
   }
 }
 

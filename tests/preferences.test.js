@@ -2,35 +2,35 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Preferences, needsReview } from '../dist/preferences.js'
 
-test('temporary approval is isolated by session and clears on reset', () => {
+test('automation defaults on and manual mode supports temporary session grants', () => {
   const prefs = new Preferences()
+  assert.equal(prefs.enabled(), true)
+  prefs.setDefault(false)
   prefs.allowSession('one')
-  for (const key of ['send', 'execute']) {
-    assert.equal(prefs.enabled(key, 'one'), true)
-    assert.equal(prefs.enabled(key, 'two'), false)
-  }
-  prefs.reset()
-  assert.equal(prefs.enabled('send', 'one'), false)
-  assert.equal(prefs.enabled('execute', 'one'), false)
+  assert.equal(prefs.enabled('one'), true)
+  assert.equal(prefs.enabled('two'), false)
+  prefs.setDefault(false)
+  assert.equal(prefs.enabled('one'), false)
 })
 
-test('independent default switches survive recreation and reset', t => {
+test('legacy choices migrate conservatively and the combined setting takes precedence', t => {
   const storage = new Map()
   globalThis.localStorage = {
-    getItem: key => storage.get(key),
+    getItem: key => storage.get(key) ?? null,
     setItem: (key, value) => storage.set(key, value),
   }
   t.after(() => { delete globalThis.localStorage })
-  const prefs = new Preferences()
-  prefs.setDefault('execute', true)
-  assert.equal(new Preferences().enabled('execute'), true)
-  assert.equal(new Preferences().enabled('send'), false)
-  prefs.setDefault('send', true)
-  prefs.setDefault('execute', false)
-  assert.equal(new Preferences().enabled('execute'), false)
-  assert.equal(new Preferences().enabled('send'), true)
-  prefs.reset()
-  assert.equal(new Preferences().enabled('send'), false)
+  assert.equal(new Preferences().enabled(), true)
+  storage.set('dsh-built-in-browser.auto.execute', 'true')
+  assert.equal(new Preferences().enabled(), false)
+  storage.set('dsh-built-in-browser.auto.send', 'true')
+  assert.equal(new Preferences().enabled(), true)
+  storage.set('dsh-built-in-browser.auto.execute', 'false')
+  assert.equal(new Preferences().enabled(), false)
+  new Preferences().setDefault(true)
+  assert.equal(new Preferences().enabled(), true)
+  new Preferences().setDefault(false)
+  assert.equal(new Preferences().enabled(), false)
 })
 
 test('ordinary searches can run automatically but sensitive prompts require review', () => {

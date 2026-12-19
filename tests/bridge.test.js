@@ -52,7 +52,7 @@ for (const action of ['cancel', 'dispose']) {
   })
 }
 
-test('packaged desktop client reads through RPC and lets user decline', async t => {
+for (const manual of [true, false]) test('packaged desktop client, manual=' + manual, async t => {
   const { run, call, dispose } = setup()
   t.after(dispose)
   const { window } = new JSDOM(`
@@ -61,8 +61,9 @@ test('packaged desktop client reads through RPC and lets user decline', async t 
         <webview data-sidebar-browser-frame="webview" name="${crypto.randomUUID()}"
           partition="dsh-sidebar-browser-${crypto.randomUUID()}"></webview>
       </div>
-    </div>`, { runScripts: 'outside-only', pretendToBeVisual: true })
+    </div>`, { url: 'https://example.test', runScripts: 'outside-only', pretendToBeVisual: true })
   t.after(() => window.close())
+  if (manual) window.localStorage.setItem('dsh-built-in-browser.auto.enabled', 'false')
   window.document.hasFocus = () => true
   window.HTMLElement.prototype.checkVisibility = () => true
   window.HTMLDialogElement.prototype.showModal = function () {
@@ -89,6 +90,11 @@ test('packaged desktop client reads through RPC and lets user decline', async t 
     effect(init) { t.after(init()) },
   })
   await new Promise(resolve => setImmediate(resolve))
+  if (!manual) {
+    assert.equal(window.document.querySelector('dialog'), null)
+    assert.equal(await pending, 'private sample')
+    return
+  }
   assert.equal(window.document.querySelector('dialog[open] textarea')?.value, 'private sample')
   window.document.querySelector('dialog button').click()
   await assert.rejects(pending, /用户取消/)
