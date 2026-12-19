@@ -222,8 +222,10 @@ export function apply(ctx: Context) {
       } catch (error) {
         if (!signal.aborted && action && error instanceof Error) {
           failed = true
-          text = ['快照已失效', '元素已变化或不可操作'].includes(error.message)
-            ? '操作失败，元素可能已变化，请重新读取快照'
+          text = error.message === '快照已失效'
+            ? '当前快照没有此编号，请重新读取并使用新编号'
+            : error.message === '元素已变化或不可操作'
+              ? '网页内容或控件已变化，操作未执行，请重新读取快照'
             : ['没有上一页', '没有下一页', '截图为空'].includes(error.message)
               ? error.message : '操作未能确认，请检查右侧栏和宿主版本，重新读取快照后核实结果'
         }

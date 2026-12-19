@@ -139,3 +139,25 @@ test('navigation checks history and consumes references', async t => {
   }
   assert.deepEqual(calls, ['back', 'forward', 'reload'])
 })
+
+test('desktop sequence: fill, refresh snapshot, click latest search button and re-read', async t => {
+  const view = page(t)
+  const { document } = view
+  const input = document.querySelector('input')
+  let clicks = 0
+  document.querySelector('#submit').onclick = () => {
+    clicks++
+    document.body.append('搜索结果 ' + input.value)
+  }
+  const first = await inspect(view, 'desktop')
+  first.accept()
+  await prepare(view, { kind: 'type', ref: reference(first, 'input'), text: 'DeepSeek' }, 'desktop').run()
+  const second = await inspect(view, 'desktop')
+  second.accept()
+  const click = snapshot => prepare(view, { kind: 'click', ref: reference(snapshot, 'button') }, 'desktop')
+  assert.throws(() => click(first), /失效/)
+  await click(second).run()
+  assert.throws(() => click(second), /失效/)
+  assert.equal(clicks, 1)
+  assert.match((await inspect(view, 'desktop')).text, /搜索结果 DeepSeek/)
+})

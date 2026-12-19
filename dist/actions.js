@@ -46,6 +46,8 @@ function page(request) {
     }).slice(0, 100);
     const slot = Symbol.for('dsh-built-in-browser.snapshot');
     const scope = window;
+    // Keep the latest bounded set of DOM wrappers alive across guest GC.
+    // A WeakRef can disappear even while the underlying node remains attached.
     const previous = scope[slot];
     const id = request ? previous?.id : crypto.getRandomValues(new Uint32Array(4)).join('-');
     const items = controls.map((element, index) => {
@@ -63,17 +65,18 @@ function page(request) {
         hash = (Math.imul(hash, 31) + text.charCodeAt(i)) | 0;
     const signature = JSON.stringify([hash, items]);
     if (!request) {
-        scope[slot] = { nodes: controls.map(node => new WeakRef(node)), signature, id: id };
+        scope[slot] = { nodes: controls, signature, id: id };
         return { items, text };
     }
     if (!previous || previous.signature !== signature ||
-        controls.some((node, i) => previous.nodes[i]?.deref() !== node))
+        controls.some((node, i) => previous.nodes[i] !== node))
         return false;
     const index = items.findIndex(item => item.key === request.key);
     const element = controls[index];
     if (!element)
         return false;
     if (request.action.kind === 'click') {
+        delete scope[slot];
         element.click();
         return true;
     }
@@ -81,6 +84,7 @@ function page(request) {
         ['text', 'search'].includes(element.type)) || element.readOnly)
         return false;
     if (request.action.kind === 'press') {
+        delete scope[slot];
         const key = request.action.key;
         element.focus();
         if (document.activeElement !== element || !element.isConnected)

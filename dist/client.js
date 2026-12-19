@@ -216,19 +216,21 @@ function page(request) {
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash, 31) + text.charCodeAt(i) | 0;
   const signature = JSON.stringify([hash, items]);
   if (!request) {
-    scope[slot] = { nodes: controls.map((node) => new WeakRef(node)), signature, id };
+    scope[slot] = { nodes: controls, signature, id };
     return { items, text };
   }
-  if (!previous || previous.signature !== signature || controls.some((node, i) => previous.nodes[i]?.deref() !== node)) return false;
+  if (!previous || previous.signature !== signature || controls.some((node, i) => previous.nodes[i] !== node)) return false;
   const index = items.findIndex((item) => item.key === request.key);
   const element = controls[index];
   if (!element) return false;
   if (request.action.kind === "click") {
+    delete scope[slot];
     element.click();
     return true;
   }
   if (!(element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement && ["text", "search"].includes(element.type)) || element.readOnly) return false;
   if (request.action.kind === "press") {
+    delete scope[slot];
     const key = request.action.key;
     element.focus();
     if (document.activeElement !== element || !element.isConnected) return false;
@@ -600,7 +602,7 @@ function apply(ctx) {
       } catch (error) {
         if (!signal.aborted && action && error instanceof Error) {
           failed = true;
-          text = ["\u5FEB\u7167\u5DF2\u5931\u6548", "\u5143\u7D20\u5DF2\u53D8\u5316\u6216\u4E0D\u53EF\u64CD\u4F5C"].includes(error.message) ? "\u64CD\u4F5C\u5931\u8D25\uFF0C\u5143\u7D20\u53EF\u80FD\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167" : ["\u6CA1\u6709\u4E0A\u4E00\u9875", "\u6CA1\u6709\u4E0B\u4E00\u9875", "\u622A\u56FE\u4E3A\u7A7A"].includes(error.message) ? error.message : "\u64CD\u4F5C\u672A\u80FD\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u53F3\u4FA7\u680F\u548C\u5BBF\u4E3B\u7248\u672C\uFF0C\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167\u540E\u6838\u5B9E\u7ED3\u679C";
+          text = error.message === "\u5FEB\u7167\u5DF2\u5931\u6548" ? "\u5F53\u524D\u5FEB\u7167\u6CA1\u6709\u6B64\u7F16\u53F7\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5E76\u4F7F\u7528\u65B0\u7F16\u53F7" : error.message === "\u5143\u7D20\u5DF2\u53D8\u5316\u6216\u4E0D\u53EF\u64CD\u4F5C" ? "\u7F51\u9875\u5185\u5BB9\u6216\u63A7\u4EF6\u5DF2\u53D8\u5316\uFF0C\u64CD\u4F5C\u672A\u6267\u884C\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167" : ["\u6CA1\u6709\u4E0A\u4E00\u9875", "\u6CA1\u6709\u4E0B\u4E00\u9875", "\u622A\u56FE\u4E3A\u7A7A"].includes(error.message) ? error.message : "\u64CD\u4F5C\u672A\u80FD\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u53F3\u4FA7\u680F\u548C\u5BBF\u4E3B\u7248\u672C\uFF0C\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167\u540E\u6838\u5B9E\u7ED3\u679C";
         }
       } finally {
         cancel();
