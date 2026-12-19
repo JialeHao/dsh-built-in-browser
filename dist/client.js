@@ -28,6 +28,83 @@ __export(client_exports, {
 });
 module.exports = __toCommonJS(client_exports);
 
+// src/preferences.ts
+var prefix = "dsh-built-in-browser.auto.";
+var Preferences = class {
+  sessions = /* @__PURE__ */ new Map();
+  defaults = /* @__PURE__ */ new Set();
+  constructor() {
+    for (const key of ["execute", "send"]) {
+      try {
+        if (localStorage.getItem(prefix + key) === "true") this.defaults.add(key);
+      } catch {
+      }
+    }
+  }
+  enabled(key, session) {
+    return this.defaults.has(key) || Boolean(session && this.sessions.get(session)?.has(key));
+  }
+  allowSession(session) {
+    this.sessions.set(session, /* @__PURE__ */ new Set(["execute", "send"]));
+  }
+  setDefault(key, value) {
+    if (value) this.defaults.add(key);
+    else this.defaults.delete(key);
+    for (const permissions of this.sessions.values()) permissions.delete(key);
+    try {
+      localStorage.setItem(prefix + key, String(value));
+    } catch {
+    }
+  }
+  reset() {
+    this.sessions.clear();
+    this.setDefault("execute", false);
+    this.setDefault("send", false);
+  }
+};
+function needsReview(key, text) {
+  if (key === "send") {
+    return /(?:bearer\s+\S+|sk-[\w-]{16,}|(?:密码|验证码|password|token|api[_ -]?key)\s*[:：=]\s*\S+)/i.test(text);
+  }
+  return /付款|支付|购买|下单|删除|发送|发布|转账|授权|密码|验证码|\b(pay|purchase|buy|delete|send|publish|transfer|password|authorize|checkout)\b/i.test(text);
+}
+
+// src/settings.ts
+function registerSettings(slots, preferences) {
+  const name = "plugins.bundle.config";
+  slots.inject(name, () => slots.register({ name, key: "dsh-built-in-browser" }, function Settings() {
+    const { createElement: h, useState } = require("react");
+    const [revision, refresh] = useState(0);
+    function toggle(key, title) {
+      return h(
+        "label",
+        { style: { display: "block", marginBlock: 10 } },
+        h("input", {
+          type: "checkbox",
+          checked: preferences.enabled(key),
+          onChange(event) {
+            preferences.setDefault(key, event.currentTarget.checked);
+            refresh(revision + 1);
+          }
+        }),
+        " " + title
+      );
+    }
+    return h(
+      "section",
+      null,
+      h("strong", null, "\u6D4F\u89C8\u5668\u81EA\u52A8\u5316 \xB7 \u6240\u6709\u4F1A\u8BDD\u9ED8\u8BA4\u8BBE\u7F6E"),
+      toggle("execute", "\u81EA\u52A8\u6267\u884C\u6253\u5F00\u7F51\u9875\u3001\u8F93\u5165\u548C\u70B9\u51FB"),
+      toggle("send", "\u81EA\u52A8\u5C06\u7F51\u9875\u6B63\u6587\u548C\u5143\u7D20\u5217\u8868\u53D1\u9001\u7ED9\u6A21\u578B"),
+      h("p", null, "\u81EA\u52A8\u53D1\u9001\u53EF\u80FD\u5305\u542B\u79C1\u5BC6\u9875\u9762\u5185\u5BB9\u3002\u4EC5\u5728\u53EF\u4FE1\u9875\u9762\u4F7F\u7528\u3002"),
+      h("button", { type: "button", onClick() {
+        preferences.reset();
+        refresh(revision + 1);
+      } }, "\u6062\u590D\u9010\u6B21\u786E\u8BA4\uFF08\u5305\u62EC\u672C\u7A97\u53E3\u4E34\u65F6\u6388\u6743\uFF09")
+    );
+  }));
+}
+
 // src/actions.ts
 function validate(action) {
   if (action.kind === "open") {
@@ -137,8 +214,8 @@ function locate(root, session) {
   const view = matches[0];
   const lease = view.getAttribute("name") ?? "";
   const partition = view.getAttribute("partition") ?? "";
-  const prefix = "dsh-sidebar-browser-";
-  if (!uuid.test(lease) || !partition.startsWith(prefix) || !uuid.test(partition.slice(prefix.length)) || typeof view.getURL !== "function" || typeof view.executeJavaScript !== "function") {
+  const prefix2 = "dsh-sidebar-browser-";
+  if (!uuid.test(lease) || !partition.startsWith(prefix2) || !uuid.test(partition.slice(prefix2.length)) || typeof view.getURL !== "function" || typeof view.executeJavaScript !== "function") {
     throw new Error("\u5185\u7F6E\u6D4F\u89C8\u5668\u6807\u8BC6\u6216\u63A5\u53E3\u4E0D\u5339\u914D");
   }
   const url = view.getURL();
@@ -172,7 +249,7 @@ function sidebarReader(root, read = (view) => view.executeJavaScript(snapshot)) 
 }
 
 // src/client.ts
-var inject = ["connection", "workspaces", "sidebarRight"];
+var inject = ["connection", "workspaces", "sidebarRight", "slots"];
 function workspaceKey(list, session) {
   const snapshot2 = list.getSnapshot();
   if (snapshot2.phase !== "ready") return;
@@ -184,7 +261,10 @@ function currentSession(sidebar) {
   if (!document.hasFocus() || document.visibilityState !== "visible") return;
   return sidebar.commandTarget(null)?.sessionId;
 }
-function review(text, signal, action = false) {
+function review(text, signal, action, preferences, sessionKey) {
+  const key = action ? "execute" : "send";
+  const sensitive = needsReview(key, text);
+  if (!sensitive && preferences.enabled(key, sessionKey)) return text;
   const dialog = document.createElement("dialog");
   const label = document.createElement("p");
   label.textContent = action ? "\u5141\u8BB8\u5728\u5F53\u524D DSH \u53F3\u4FA7\u680F\u6267\u884C\u4EE5\u4E0B\u64CD\u4F5C\u5417\uFF1F" : "\u5141\u8BB8\u5C06\u4EE5\u4E0B\u7F51\u9875\u6587\u5B57\u53D1\u9001\u7ED9\u5F53\u524D DSH \u4F1A\u8BDD\u7684\u6A21\u578B\u5417\uFF1F\u8BF7\u5148\u5220\u9664\u654F\u611F\u5185\u5BB9\u3002";
@@ -199,12 +279,24 @@ function review(text, signal, action = false) {
   const send = document.createElement("button");
   send.textContent = action ? "\u6267\u884C\u4E00\u6B21" : "\u53D1\u9001\u9884\u89C8\u5185\u5BB9";
   dialog.append(label, preview, document.createElement("br"), cancel, send);
+  const automatic = document.createElement("button");
+  automatic.textContent = "\u672C\u4F1A\u8BDD\u81EA\u52A8\u6267\u884C\u5E76\u53D1\u9001";
+  if (!sensitive) {
+    const note = document.createElement("p");
+    note.textContent = "\u5F00\u542F\u540E\uFF0C\u672C\u7A97\u53E3\u5F53\u524D\u4F1A\u8BDD\u7684\u540E\u7EED\u7F51\u9875\u64CD\u4F5C\u548C\u6B63\u6587\u53D1\u9001\u5C06\u81EA\u52A8\u8FDB\u884C\uFF0C\u53EF\u80FD\u5305\u542B\u79C1\u5BC6\u5185\u5BB9\u3002\u53EF\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u6062\u590D\u786E\u8BA4\u3002";
+    dialog.append(note, automatic);
+  }
   document.body.append(dialog);
   return new Promise((resolve, reject) => {
     const stop = () => resolve(null);
     signal.addEventListener("abort", stop, { once: true });
     cancel.onclick = stop;
     dialog.oncancel = stop;
+    automatic.onclick = (event) => {
+      if (!event.isTrusted || signal.aborted || sensitive) return;
+      preferences.allowSession(sessionKey);
+      resolve(preview.value);
+    };
     send.onclick = (event) => {
       if (event.isTrusted && !signal.aborted) resolve(preview.value);
     };
@@ -221,6 +313,8 @@ function apply(ctx) {
   const connection = ctx.get("connection");
   const { list } = ctx.get("workspaces");
   const sidebar = ctx.get("sidebarRight");
+  const preferences = new Preferences();
+  registerSettings(ctx.get("slots"), preferences);
   const activeSession = () => currentSession(sidebar);
   ctx.effect(() => {
     const lifetime = new AbortController();
@@ -247,6 +341,8 @@ function apply(ctx) {
       const request = new AbortController();
       const signal = AbortSignal.any([request.signal, lifetime.signal, AbortSignal.timeout(29e3)]);
       const cancel = () => request.abort();
+      const sessionKey = JSON.stringify([key, session]);
+      const confirm = (content, isAction) => review(content, signal, isAction, preferences, sessionKey);
       let text = null;
       try {
         signal.throwIfAborted();
@@ -269,7 +365,7 @@ function apply(ctx) {
         void monitor();
         if (action?.kind === "open" && !hasBrowser()) {
           validate(action);
-          const consent = await review("\u5728\u65B0\u5185\u7F6E\u6807\u7B7E\u9875\u6253\u5F00 " + action.url, signal, true);
+          const consent = await confirm("\u5728\u65B0\u5185\u7F6E\u6807\u7B7E\u9875\u6253\u5F00 " + action.url, true);
           if (consent === null || !await call("active", { session, id })) return;
           if (signal.aborted || activeSession() !== session || hasBrowser()) return;
           sidebar.openTab("browser", { params: { url: action.url } });
@@ -281,7 +377,7 @@ function apply(ctx) {
         view.addEventListener("destroyed", cancel, { signal });
         if (action) {
           const operation = prepare(view, action);
-          const approved2 = await review(operation.prompt, signal, true);
+          const approved2 = await confirm(operation.prompt, true);
           if (approved2 === null || !await call("active", { session, id })) return;
           const current = locate(document, session);
           if (signal.aborted || activeSession() !== session || current.view !== view || current.url !== url) return;
@@ -300,7 +396,7 @@ function apply(ctx) {
           read(session, signal).then(resolve, reject);
         });
         signal.throwIfAborted();
-        const approved = await review(snapshot2, signal);
+        const approved = await confirm(snapshot2, false);
         if (approved === null || !await call("active", { session, id })) return;
         if (!signal.aborted && activeSession() === session && locate(document, session).view === view) {
           accept?.();

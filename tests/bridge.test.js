@@ -85,7 +85,7 @@ test('packaged desktop client reads through RPC and lets user decline', async t 
     subscribe: () => () => {},
   }
   client.apply({
-    get: name => name === 'connection' ? connection : { list, commandTarget: () => ({ sessionId: 's1' }) },
+    get: name => name === 'connection' ? connection : { list, inject() {}, commandTarget: () => ({ sessionId: 's1' }) },
     effect(init) { t.after(init()) },
   })
   await new Promise(resolve => setImmediate(resolve))

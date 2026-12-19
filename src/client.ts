@@ -1,9 +1,11 @@
+import { Preferences, needsReview } from './preferences.js'
+import { registerSettings } from './settings.js'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
 import { inspect, prepare, validate, type Action } from './actions.js'
 import { locate, sidebarReader } from './sidebar.js'
 
-export const inject = ['connection', 'workspaces', 'sidebarRight']
+export const inject = ['connection', 'workspaces', 'sidebarRight', 'slots']
 
 interface WorkspaceList {
   getSnapshot(): {
@@ -33,7 +35,10 @@ function currentSession(sidebar: Sidebar) {
   return sidebar.commandTarget(null)?.sessionId
 }
 
-function review(text: string, signal: AbortSignal, action = false) {
+function review(text: string, signal: AbortSignal, action: boolean, preferences: Preferences, sessionKey: string) {
+  const key = action ? 'execute' : 'send'
+  const sensitive = needsReview(key, text)
+  if (!sensitive && preferences.enabled(key, sessionKey)) return text
   const dialog = document.createElement('dialog')
   const label = document.createElement('p')
   label.textContent = action ? '允许在当前 DSH 右侧栏执行以下操作吗？' : '允许将以下网页文字发送给当前 DSH 会话的模型吗？请先删除敏感内容。'
@@ -48,12 +53,24 @@ function review(text: string, signal: AbortSignal, action = false) {
   const send = document.createElement('button')
   send.textContent = action ? '执行一次' : '发送预览内容'
   dialog.append(label, preview, document.createElement('br'), cancel, send)
+  const automatic = document.createElement('button')
+  automatic.textContent = '本会话自动执行并发送'
+  if (!sensitive) {
+    const note = document.createElement('p')
+    note.textContent = '开启后，本窗口当前会话的后续网页操作和正文发送将自动进行，可能包含私密内容。可在插件设置中恢复确认。'
+    dialog.append(note, automatic)
+  }
   document.body.append(dialog)
   return new Promise<string | null>((resolve, reject) => {
     const stop = () => resolve(null)
     signal.addEventListener('abort', stop, { once: true })
     cancel.onclick = stop
     dialog.oncancel = stop
+    automatic.onclick = event => {
+      if (!event.isTrusted || signal.aborted || sensitive) return
+      preferences.allowSession(sessionKey)
+      resolve(preview.value)
+    }
     send.onclick = event => {
       if (event.isTrusted && !signal.aborted) resolve(preview.value)
     }
@@ -72,6 +89,8 @@ export function apply(ctx: Context) {
   const connection = ctx.get('connection') as unknown as ConnectionHandle
   const { list } = ctx.get('workspaces') as { list: WorkspaceList }
   const sidebar = ctx.get('sidebarRight') as Sidebar
+  const preferences = new Preferences()
+  registerSettings(ctx.get('slots') as Parameters<typeof registerSettings>[0], preferences)
   const activeSession = () => currentSession(sidebar)
 
   ctx.effect(() => {
@@ -97,6 +116,9 @@ export function apply(ctx: Context) {
       const request = new AbortController()
       const signal = AbortSignal.any([request.signal, lifetime.signal, AbortSignal.timeout(29000)])
       const cancel = () => request.abort()
+      const sessionKey = JSON.stringify([key, session])
+      const confirm = (content: string, isAction: boolean) =>
+        review(content, signal, isAction, preferences, sessionKey)
       let text: string | null = null
       try {
         signal.throwIfAborted()
@@ -118,7 +140,7 @@ export function apply(ctx: Context) {
         void monitor()
         if (action?.kind === 'open' && !hasBrowser()) {
           validate(action)
-          const consent = await review('在新内置标签页打开 ' + action.url, signal, true)
+          const consent = await confirm('在新内置标签页打开 ' + action.url, true)
           if (consent === null || !await call('active', { session, id })) return
           if (signal.aborted || activeSession() !== session || hasBrowser()) return
           sidebar.openTab('browser', { params: { url: action.url } })
@@ -130,7 +152,7 @@ export function apply(ctx: Context) {
         view.addEventListener('destroyed', cancel, { signal })
         if (action) {
           const operation = prepare(view, action)
-          const approved = await review(operation.prompt, signal, true)
+          const approved = await confirm(operation.prompt, true)
           if (approved === null || !await call('active', { session, id })) return
           const current = locate(document, session)
           if (signal.aborted || activeSession() !== session || current.view !== view || current.url !== url) return
@@ -149,7 +171,7 @@ export function apply(ctx: Context) {
           read(session, signal).then(resolve, reject)
         })
         signal.throwIfAborted()
-        const approved = await review(snapshot, signal)
+        const approved = await confirm(snapshot, false)
         if (approved === null || !await call('active', { session, id })) return
         if (!signal.aborted && activeSession() === session && locate(document, session).view === view) {
           accept?.()

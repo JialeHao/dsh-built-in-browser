@@ -5,6 +5,7 @@ await build({
   entryPoints: ['src/client.ts'],
   outfile: 'dist/client.js',
   bundle: true,
+  external: ['react'],
   format: 'cjs',
   banner: { js: `window.__ModuleLoader__.load({ id: ${JSON.stringify(manifest.name)}, factory: (require) => {
     const module = { exports: {} };
