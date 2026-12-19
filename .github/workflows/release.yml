@@ -3,8 +3,6 @@ name: Release
 on:
   push:
     tags: ['v*']
-    branches: [main]
-    paths: ['.github/workflows/release.yml']
   workflow_dispatch:
     inputs:
       tag:
@@ -20,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_REPO: ${{ github.repository }}
-      TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || 'v0.1.0' }}
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - name: Fetch the exact release tag
         shell: bash
@@ -29,7 +27,7 @@ jobs:
           git init --object-format=sha256
           git fetch --depth=1 "https://github.com/$GH_REPO.git" "refs/tags/$TAG"
           git checkout --detach FETCH_HEAD
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - name: Test and pack
