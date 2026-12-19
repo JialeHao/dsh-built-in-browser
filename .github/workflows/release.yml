@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || 'v0.1.0' }}
+    steps:
+      - name: Fetch the exact release tag
+        shell: bash
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git init --object-format=sha256
+          git fetch --depth=1 "https://github.com/$GH_REPO.git" "refs/tags/$TAG"
+          git checkout --detach FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test and pack
+        run: |
+          test "v$(node -p 'require("./package.json").version')" = "$TAG"
+          npm ci
+          npm test
+          git diff --exit-code -- dist
+          npm pack --ignore-scripts
+          tar -xzf "dsh-built-in-browser-${TAG#v}.tgz"
+          zip -qr "dsh-built-in-browser-${TAG#v}.zip" package
+      - name: Publish missing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="dsh-built-in-browser $TAG"
+          if ! gh release view "$TAG" >/dev/null; then
+            gh release create "$TAG" --verify-tag --title "$title" --generate-notes --draft
+          fi
+          existing=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          for file in "dsh-built-in-browser-${TAG#v}".{tgz,zip}; do
+            if ! grep -Fxq "$file" <<< "$existing"; then
+              gh release upload "$TAG" "$file"
+            fi
+          done
+          gh release edit "$TAG" --title "$title" --draft=false
