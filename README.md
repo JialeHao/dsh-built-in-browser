@@ -2,15 +2,21 @@
 
 面向 DeepSeek Harness Desktop 0.3.0-rc.4 的右侧栏浏览器插件。Agent 通过 DSH 原生工具系统请求操作，用户在同一个内置页面中查看结果并接管。
 
-## 从 GitHub 安装 0.1.1
+## 从 npm 安装 0.1.2
 
-在 DSH Desktop 0.3.0-rc.4 打开「插件 → 添加插件 → 安装第三方插件」，在「包名或地址」中粘贴以下地址。
+在 DSH Desktop 0.3.0-rc.4 打开「插件 → 添加插件 → 安装第三方插件」，在「包名或地址」中输入以下包名。
 
 ```text
-https://github.com/JialeHao/dsh-built-in-browser.git
+@jialehao/dsh-built-in-browser
 ```
 
-确认安装并启用，按提示重启 DSH。仓库随附编译后的 dist 目录，可直接安装。新建会话，要求 Agent「用 browser_open 打开 https://example.com，再用 browser_snapshot 读取页面标题和正文」。确认网页出现在右侧栏，并逐次审阅操作请求。
+确认安装并启用，按提示重启 DSH。若市场暂未同步，请稍后重试。新建会话，要求 Agent「用 browser_open 打开 https://example.com，再用 browser_snapshot 读取页面标题和正文」。确认网页出现在右侧栏，需要逐次确认时，请先关闭自动执行。
+
+### 从 GitHub 版迁移
+
+旧版用户请优先使用市场提供的切换到 npm 来源功能。若无此选项，先停用并移除旧版，再按上方包名安装，避免重复注册工具。升级后请核对自动执行开关。插件沿用原设置键，保留在同一客户端的关闭选择仍然有效。
+
+[GitHub Release](https://github.com/JialeHao/dsh-built-in-browser/releases/tag/v0.1.2) 也提供预构建安装包。通过 GitHub 安装时，市场可能显示提交号。希望按版本号更新时请选择 npm 来源。
 
 ## 本地开发与打包
 

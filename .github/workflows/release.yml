@@ -36,7 +36,8 @@ jobs:
           npm ci
           npm test
           git diff --exit-code -- dist
-          npm pack --ignore-scripts
+          archive=$(npm pack --silent --ignore-scripts)
+          mv "$archive" "dsh-built-in-browser-${TAG#v}.tgz"
           tar -xzf "dsh-built-in-browser-${TAG#v}.tgz"
           zip -qr "dsh-built-in-browser-${TAG#v}.zip" package
       - name: Publish missing assets
@@ -45,7 +46,7 @@ jobs:
         run: |
           title="dsh-built-in-browser $TAG"
           if ! gh release view "$TAG" >/dev/null; then
-            gh release create "$TAG" --verify-tag --title "$title" --generate-notes --draft
+            gh release create "$TAG" --verify-tag --title "$title" --notes-file "releases/$TAG.md" --draft
           fi
           existing=$(gh release view "$TAG" --json assets --jq '.assets[].name')
           for file in "dsh-built-in-browser-${TAG#v}".{tgz,zip}; do
@@ -54,3 +55,25 @@ jobs:
             fi
           done
           gh release edit "$TAG" --title "$title" --draft=false
+
+  npm:
+    needs: release
+    if: github.event_name == 'push' && vars.NPM_TRUSTED_PUBLISHING == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Publish the tested release asset via npm OIDC
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          file="dsh-built-in-browser-${TAG#v}.tgz"
+          gh release download "$TAG" --pattern "$file"
+          tar -xOf "$file" package/package.json | jq -e --arg v "${TAG#v}" '.name == "@jialehao/dsh-built-in-browser" and .version == $v'
+          npm publish "$file" --access public --ignore-scripts --registry=https://registry.npmjs.org

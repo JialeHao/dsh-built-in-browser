@@ -1,6 +1,6 @@
 export function registerSettings(slots, preferences) {
     const name = 'plugins.bundle.config';
-    slots.inject(name, () => slots.register({ name, key: 'dsh-built-in-browser' }, function Settings() {
+    slots.inject(name, () => slots.register({ name, key: '@jialehao/dsh-built-in-browser' }, function Settings() {
         const { createElement: h, useSyncExternalStore } = require('react');
         const mode = useSyncExternalStore(preferences.subscribe, preferences.mode);
         return h('section', null, h('style', null, `

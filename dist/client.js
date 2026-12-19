@@ -1,4 +1,4 @@
-window.__ModuleLoader__.load({ id: "dsh-built-in-browser", factory: (require) => {
+window.__ModuleLoader__.load({ id: "@jialehao/dsh-built-in-browser", factory: (require) => {
     const module = { exports: {} };
     const exports = module.exports;
 "use strict";
@@ -83,7 +83,7 @@ function needsReview(key, text) {
 // src/settings.ts
 function registerSettings(slots, preferences) {
   const name = "plugins.bundle.config";
-  slots.inject(name, () => slots.register({ name, key: "dsh-built-in-browser" }, function Settings() {
+  slots.inject(name, () => slots.register({ name, key: "@jialehao/dsh-built-in-browser" }, function Settings() {
     const { createElement: h, useSyncExternalStore } = require("react");
     const mode = useSyncExternalStore(preferences.subscribe, preferences.mode);
     return h(
