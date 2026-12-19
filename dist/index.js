@@ -26,8 +26,9 @@ export function apply(ctx) {
         if (method !== 'reply')
             return denied;
         const text = 'text' in body ? body.text : null;
-        if (typeof text === 'string' && text.length <= 8000)
-            job.finish(text);
+        if (typeof text === 'string' && text.length <= 8000) {
+            job.finish('failed' in body && body.failed === true ? new Error(text) : text);
+        }
         else
             job.finish(new Error('用户取消或内置页面不可用'));
         return { ok: true, value: null };
@@ -55,8 +56,6 @@ export function apply(ctx) {
         pending.set(session, { id: crypto.randomUUID(), action, finish });
     });
     ctx.tools.register(snapshotTool(send));
-    const [open, click, type] = actionTools(send);
-    ctx.tools.register(open);
-    ctx.tools.register(click);
-    ctx.tools.register(type);
+    for (const tool of actionTools(send))
+        ctx.tools.register(tool);
 }

@@ -35,9 +35,9 @@ function currentSession(sidebar: Sidebar) {
   return sidebar.commandTarget(null)?.sessionId
 }
 
-function review(text: string, signal: AbortSignal, action: boolean, preferences: Preferences, sessionKey: string) {
+function review(text: string, signal: AbortSignal, action: boolean, preferences: Preferences, sessionKey: string, force = false) {
   const key = action ? 'execute' : 'send'
-  const sensitive = needsReview(key, text)
+  const sensitive = force || needsReview(key, text)
   if (!sensitive && preferences.enabled(sessionKey)) return text
   const dialog = document.createElement('dialog')
   const label = document.createElement('p')
@@ -82,6 +82,29 @@ function review(text: string, signal: AbortSignal, action: boolean, preferences:
   }).finally(() => dialog.remove())
 }
 
+function previewImage(data: string, signal: AbortSignal) {
+  const dialog = document.createElement('dialog')
+  const image = document.createElement('img')
+  image.src = data
+  image.alt = '当前右侧栏网页截图，仅在本地显示'
+  image.style.cssText = 'display:block;max-width:80vw;max-height:70vh'
+  const save = document.createElement('a')
+  save.href = data
+  save.download = 'sidebar.png'
+  save.textContent = '保存图片'
+  const done = document.createElement('button')
+  done.textContent = '关闭'
+  dialog.append(image, save, done)
+  document.body.append(dialog)
+  return new Promise<void>(resolve => {
+    const close = () => resolve()
+    signal.addEventListener('abort', close, { once: true })
+    done.onclick = close
+    dialog.oncancel = close
+    dialog.showModal()
+  }).finally(() => dialog.remove())
+}
+
 export function apply(ctx: Context) {
   const desktop = (window as Window & { dshDesktop?: { protocolVersion: number; browser?: unknown } }).dshDesktop
   if (desktop?.protocolVersion !== 1 || !desktop.browser) return
@@ -118,8 +141,11 @@ export function apply(ctx: Context) {
       const cancel = () => request.abort()
       const sessionKey = JSON.stringify([key, session])
       const confirm = (content: string, isAction: boolean) =>
-        review(content, signal, isAction, preferences, sessionKey)
+        review(content, signal, isAction, preferences, sessionKey,
+          action?.kind === 'screenshot' || action?.kind === 'press' || action?.kind === 'reload' ||
+          action?.kind === 'back' || action?.kind === 'forward')
       let text: string | null = null
+      let failed = false
       try {
         signal.throwIfAborted()
         if (activeSession() !== session || workspaceKey(list, session) !== key) return
@@ -130,11 +156,13 @@ export function apply(ctx: Context) {
         window.addEventListener('blur', cancel, { signal })
         const hasBrowser = () => sidebar.openTabs.getSnapshot().some(tab =>
           tab.sessionId === session && tab.kind === 'browser')
+        let monitorTimer: ReturnType<typeof setTimeout>
+        signal.addEventListener('abort', () => clearTimeout(monitorTimer), { once: true })
         const monitor = async () => {
           if (signal.aborted) return
           try {
             if (activeSession() !== session || !await call('active', { session, id })) return cancel()
-            if (!signal.aborted) setTimeout(monitor, 1000)
+            if (!signal.aborted) monitorTimer = setTimeout(monitor, 1000)
           } catch { cancel() }
         }
         void monitor()
@@ -147,22 +175,36 @@ export function apply(ctx: Context) {
           text = '已请求打开内置标签页，请读取快照确认加载结果'
           return
         }
-        const { view, url } = locate(document, session)
+        const { view, url, lease, partition } = locate(document, session)
+        const scope = JSON.stringify([sessionKey, lease, partition, url])
+        const stillCurrent = () => {
+          if (signal.aborted || activeSession() !== session || workspaceKey(list, session) !== key) return false
+          const current = locate(document, session)
+          return current.view === view && current.url === url && current.lease === lease && current.partition === partition
+        }
+        view.addEventListener('focus', cancel, { signal })
+        view.addEventListener('pointerdown', cancel, { signal })
         view.addEventListener('did-start-navigation', cancel, { signal })
         view.addEventListener('destroyed', cancel, { signal })
         if (action) {
-          const operation = prepare(view, action)
+          const operation = prepare(view, action, scope, signal)
           const approved = await confirm(operation.prompt, true)
           if (approved === null || !await call('active', { session, id })) return
-          const current = locate(document, session)
-          if (signal.aborted || activeSession() !== session || current.view !== view || current.url !== url) return
-          await operation.run()
+          if (!stillCurrent()) return
+          const image = await operation.run()
+          if (action.kind === 'screenshot') {
+            if (!image || !stillCurrent() || !await call('active', { session, id }) || !stillCurrent()) return
+            await previewImage(image, signal)
+            if (stillCurrent()) text = '已在本地预览截图，图片未发送给模型'
+            return
+          }
+          if (action.kind === 'wait' && !stillCurrent()) return
           text = '已执行一次，请读取新快照确认结果'
           return
         }
         let accept: (() => void) | undefined
         const read = sidebarReader(document, async target => {
-          const result = await inspect(target)
+          const result = await inspect(target, scope, lifetime.signal)
           accept = result.accept
           return result.text
         })
@@ -173,13 +215,21 @@ export function apply(ctx: Context) {
         signal.throwIfAborted()
         const approved = await confirm(snapshot, false)
         if (approved === null || !await call('active', { session, id })) return
-        if (!signal.aborted && activeSession() === session && locate(document, session).view === view) {
+        if (stillCurrent()) {
           accept?.()
           text = approved
         }
+      } catch (error) {
+        if (!signal.aborted && action && error instanceof Error) {
+          failed = true
+          text = ['快照已失效', '元素已变化或不可操作'].includes(error.message)
+            ? '操作失败，元素可能已变化，请重新读取快照'
+            : ['没有上一页', '没有下一页', '截图为空'].includes(error.message)
+              ? error.message : '操作未能确认，请检查右侧栏和宿主版本，重新读取快照后核实结果'
+        }
       } finally {
         cancel()
-        if (!lifetime.signal.aborted) await call('reply', { session, id, text })
+        if (!lifetime.signal.aborted) await call('reply', { session, id, text, failed })
       }
     }
     let timer: ReturnType<typeof setTimeout>

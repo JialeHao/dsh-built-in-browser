@@ -45,18 +45,97 @@ test('only approved references allow literal text and one click', async t => {
   assert.equal(input.value, text.replace('\n', ''))
   assert.equal(events, 1)
   let clicks = 0
-  view.document.querySelector('#submit').onclick = () => clicks++
+  view.document.querySelector('#submit').onclick = () => {
+    clicks++
+    view.document.body.append('搜索完成')
+  }
   const click = prepare(view, { kind: 'click', ref: 'e2' })
   await click.run()
   await assert.rejects(click.run())
   assert.equal(clicks, 1)
+  assert.match((await inspect(view)).text, /搜索完成/)
 })
 
 test('target change during review blocks dispatch', async t => {
   const view = page(t)
   const snapshot = await inspect(view)
   snapshot.accept()
-  const operation = prepare(view, { kind: 'click', ref: 'e2' })
+  const operation = prepare(view, { kind: 'click', ref: reference(snapshot, 'button') })
   view.document.querySelector('#submit').id = 'replaced'
   await assert.rejects(operation.run(), /变化/)
+})
+
+function reference(snapshot, tag) {
+  return snapshot.text.match(new RegExp('\\[(e\\d+)\\] ' + tag))[1]
+}
+
+test('new snapshots, session changes and identical replacements reject old targets', async t => {
+  const view = page(t)
+  const first = await inspect(view, 'one')
+  first.accept()
+  const old = { kind: 'click', ref: reference(first, 'button') }
+  assert.throws(() => prepare(view, old, 'two'), /失效/)
+  const next = await inspect(view, 'one')
+  next.accept()
+  assert.throws(() => prepare(view, old, 'one'), /失效/)
+  const button = view.document.querySelector('#submit')
+  button.replaceWith(button.cloneNode(true))
+  await assert.rejects(prepare(view, { kind: 'click', ref: reference(next, 'button') }, 'one').run(), /变化/)
+})
+
+test('open, inspect, fill, press, re-read and detect changed content', async t => {
+  const view = page(t)
+  view.loadURL = async url => assert.equal(url, 'https://example.org/')
+  await prepare(view, { kind: 'open', url: view.getURL() }).run()
+  const snapshot = await inspect(view)
+  snapshot.accept()
+  const ref = reference(snapshot, 'input')
+  const input = view.document.querySelector('input')
+  input.onkeydown = event => {
+    if (event.key === 'Enter') view.document.body.append(input.value + ' 搜索结果')
+  }
+  await prepare(view, { kind: 'type', ref, text: 'DeepSeek' }).run()
+  await prepare(view, { kind: 'press', ref, key: 'Enter' }).run()
+  const result = await inspect(view)
+  assert.match(result.text, /DeepSeek 搜索结果/)
+  result.accept()
+  view.document.body.append('changed')
+  await assert.rejects(prepare(view, { kind: 'click', ref: reference(result, 'button') }).run(), /变化/)
+})
+
+test('bounded scrolling, key allowlist, cancellable wait and local capture', async t => {
+  const view = page(t)
+  for (const action of [{ kind: 'wait', ms: 15001 }, { kind: 'scroll', pixels: '1' },
+    { kind: 'scroll', pixels: 5001 }, { kind: 'press', ref: 'e1', key: 'F5' }]) {
+    assert.throws(() => validate(action))
+  }
+  let top
+  view.document.defaultView.scrollBy = options => { top = options.top }
+  await prepare(view, { kind: 'scroll', pixels: -200 }).run()
+  assert.equal(top, -200)
+  const controller = new AbortController()
+  const waiting = prepare(view, { kind: 'wait', ms: 15000 }, '', controller.signal).run()
+  controller.abort()
+  await assert.rejects(waiting, { name: 'AbortError' })
+  await prepare(view, { kind: 'wait', ms: 1 }).run()
+  view.capturePage = async () => ({ isEmpty: () => false, toDataURL: () => 'data:image/png;base64,AAAA' })
+  assert.match(await prepare(view, { kind: 'screenshot' }).run(), /^data:image\/png/)
+})
+
+test('navigation checks history and consumes references', async t => {
+  const view = page(t)
+  const calls = []
+  view.canGoBack = () => false
+  await assert.rejects(prepare(view, { kind: 'back' }).run(), /上一页/)
+  view.canGoBack = view.canGoForward = () => true
+  view.goBack = () => calls.push('back')
+  view.goForward = () => calls.push('forward')
+  view.reload = () => calls.push('reload')
+  for (const kind of ['back', 'forward', 'reload']) {
+    const snapshot = await inspect(view)
+    snapshot.accept()
+    await prepare(view, { kind }).run()
+    assert.throws(() => prepare(view, { kind: 'click', ref: reference(snapshot, 'button') }))
+  }
+  assert.deepEqual(calls, ['back', 'forward', 'reload'])
 })

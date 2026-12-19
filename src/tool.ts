@@ -52,5 +52,27 @@ export function actionTools(send: (session: string, signal: AbortSignal, action:
       parameters: { ref, text: { type: 'string', required: true } }, output,
       execute: ({ ref, text }, exec) => dispatch(exec, { kind: 'type', ref, text }),
     }),
+    defineTool({
+      name: 'browser_press', description: 'Dispatch DOM key events to a text field. Supported keys: Enter, Escape, ArrowUp, ArrowDown. Native defaults are not guaranteed.',
+      parameters: { ref, key: { type: 'string', required: true } }, output,
+      execute: ({ ref, key }, exec) => dispatch(exec, { kind: 'press', ref, key }),
+    }),
+    defineTool({
+      name: 'browser_scroll', description: 'Scroll vertically by signed pixels, positive down, maximum magnitude 5000.',
+      parameters: { pixels: { type: 'number', required: true } }, output,
+      execute: ({ pixels }, exec) => dispatch(exec, { kind: 'scroll', pixels }),
+    }),
+    defineTool({
+      name: 'browser_wait', description: 'Wait 1–15000 milliseconds, then inspect again.',
+      parameters: { ms: { type: 'number', required: true } }, output,
+      execute: ({ ms }, exec) => dispatch(exec, { kind: 'wait', ms }),
+    }),
+    ...(['back', 'forward', 'reload', 'screenshot'] as const).map(kind => defineTool({
+      name: 'browser_' + kind,
+      description: kind === 'screenshot' ? 'Show the user a local screenshot of the sidebar viewport. No image is sent to the model.'
+        : 'Request sidebar navigation: ' + kind + '. Take a new snapshot.',
+      parameters: {}, output,
+      execute: (_, exec) => dispatch(exec, { kind }),
+    })),
   ] as const
 }

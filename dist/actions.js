@@ -1,4 +1,21 @@
 export function validate(action) {
+    switch (action.kind) {
+        case 'back':
+        case 'forward':
+        case 'reload':
+        case 'screenshot': return action;
+        case 'scroll':
+            if (!Number.isInteger(action.pixels) || !action.pixels || Math.abs(action.pixels) > 5000)
+                throw new Error('滚动距离须为非零整数，最多 5000 像素');
+            return action;
+        case 'wait':
+            if (!Number.isInteger(action.ms) || action.ms < 1 || action.ms > 15000)
+                throw new Error('等待时间须为 1 至 15000 毫秒的整数');
+            return action;
+        case 'press':
+            if (!['Enter', 'Escape', 'ArrowUp', 'ArrowDown'].includes(action.key))
+                throw new Error('不支持该按键');
+    }
     if (action.kind === 'open') {
         const url = new URL(action.url);
         if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
@@ -6,7 +23,7 @@ export function validate(action) {
             throw new Error('只允许无凭据的 HTTP(S) 网址');
         return { kind: 'open', url: url.href };
     }
-    if (!['click', 'type'].includes(action.kind) || !/^e[1-9]\d{0,2}$/.test(action.ref)) {
+    if (!('ref' in action) || !['click', 'type', 'press'].includes(action.kind) || typeof action.ref !== 'string' || !/^e[1-9]\d{0,14}$/.test(action.ref)) {
         throw new Error('请使用最新快照中的元素编号');
     }
     if (action.kind === 'type' && (typeof action.text !== 'string' || action.text.length > 1000)) {
@@ -27,16 +44,31 @@ function page(request) {
             return false;
         return !element.matches('[autocomplete*="password"],[autocomplete="one-time-code"],[autocomplete^="cc-"]');
     }).slice(0, 100);
+    const slot = Symbol.for('dsh-built-in-browser.snapshot');
+    const scope = window;
+    const previous = scope[slot];
+    const id = request ? previous?.id : crypto.getRandomValues(new Uint32Array(4)).join('-');
     const items = controls.map((element, index) => {
         const label = element.getAttribute('aria-label') || element.getAttribute('placeholder') ||
             element.innerText || (element.matches('input[type=submit],input[type=button]') ? element.getAttribute('value') : '') || element.id;
         const name = (label || '').replace(/\s+/g, ' ').slice(0, 100);
-        const key = JSON.stringify([performance.timeOrigin, location.href, index, element.tagName,
+        const key = JSON.stringify([id, performance.timeOrigin, location.href, index, element.tagName,
             element.id, element.getAttribute('type'), element.getAttribute('href'), name]);
         return { key, label: element.tagName.toLowerCase() + ' ' + name };
     });
-    if (!request)
-        return { items, text: document.body?.innerText.slice(0, 8000) ?? '' };
+    const text = document.body?.innerText.slice(0, 8000) ?? '';
+    // Compare visible text without keeping a second copy of the page between calls.
+    let hash = 0;
+    for (let i = 0; i < text.length; i++)
+        hash = (Math.imul(hash, 31) + text.charCodeAt(i)) | 0;
+    const signature = JSON.stringify([hash, items]);
+    if (!request) {
+        scope[slot] = { nodes: controls.map(node => new WeakRef(node)), signature, id: id };
+        return { items, text };
+    }
+    if (!previous || previous.signature !== signature ||
+        controls.some((node, i) => previous.nodes[i]?.deref() !== node))
+        return false;
     const index = items.findIndex(item => item.key === request.key);
     const element = controls[index];
     if (!element)
@@ -48,6 +80,16 @@ function page(request) {
     if (!(element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement &&
         ['text', 'search'].includes(element.type)) || element.readOnly)
         return false;
+    if (request.action.kind === 'press') {
+        const key = request.action.key;
+        element.focus();
+        if (document.activeElement !== element || !element.isConnected)
+            return false;
+        for (const type of ['keydown', 'keyup']) {
+            element.dispatchEvent(new KeyboardEvent(type, { key, code: key, bubbles: true, cancelable: true }));
+        }
+        return true;
+    }
     const proto = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(element, request.action.text);
     element.dispatchEvent(new Event('input', { bubbles: true }));
@@ -55,49 +97,111 @@ function page(request) {
     return true;
 }
 const references = new WeakMap();
-export async function inspect(view) {
+const watched = new WeakSet();
+let sequence = 0;
+export async function inspect(view, scope = '', lifetime) {
     references.delete(view);
     const data = await view.executeJavaScript('(' + page.toString() + ')()');
     if (typeof data.text !== 'string' || !Array.isArray(data.items))
         throw new Error('快照异常');
-    const items = [];
+    const items = new Map();
     let listing = '';
     for (const item of data.items.slice(0, 100)) {
         if (typeof item.label !== 'string' || typeof item.key !== 'string')
             throw new Error('元素格式异常');
-        const line = '[e' + (items.length + 1) + '] ' + item.label + '\n';
+        const ref = 'e' + ++sequence;
+        const line = '[' + ref + '] ' + item.label + '\n';
         if (listing.length + line.length > 4500)
             break;
         listing += line;
-        items.push(item);
+        items.set(ref, item);
     }
     return {
         text: (listing + data.text).slice(0, 8000),
-        accept() { references.set(view, items); },
+        accept() {
+            if (lifetime?.aborted)
+                return;
+            references.set(view, { scope, items });
+            if (lifetime && !watched.has(view)) {
+                watched.add(view);
+                const clear = () => references.delete(view);
+                for (const event of ['did-start-navigation', 'did-navigate-in-page', 'destroyed', 'render-process-gone']) {
+                    view.addEventListener(event, clear, { signal: lifetime });
+                }
+            }
+        },
     };
 }
-export function prepare(view, action) {
+export function prepare(view, action, scope = '', signal = new AbortController().signal) {
+    const origin = new URL(view.getURL()).origin;
     const valid = validate(action);
     if (valid.kind === 'open') {
         return { prompt: '打开 ' + valid.url, run: async () => {
+                signal.throwIfAborted();
                 references.delete(view);
                 await view.loadURL(valid.url);
             } };
     }
+    if (!('ref' in valid)) {
+        const labels = { back: '后退', forward: '前进', reload: '刷新', screenshot: '截取可见区域，仅在本地预览，可保存图片',
+            scroll: valid.kind === 'scroll' ? '垂直滚动 ' + valid.pixels + ' 像素' : '',
+            wait: valid.kind === 'wait' ? '等待 ' + valid.ms + ' 毫秒' : '' };
+        return {
+            prompt: labels[valid.kind] + '\n' + origin,
+            run: async () => {
+                signal.throwIfAborted();
+                switch (valid.kind) {
+                    case 'wait':
+                        await new Promise((resolve, reject) => {
+                            const timer = setTimeout(resolve, valid.ms);
+                            signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+                        });
+                        return;
+                    case 'scroll':
+                        await view.executeJavaScript('window.scrollBy({behavior:"instant",top:' + valid.pixels + '})');
+                        return;
+                    case 'screenshot': {
+                        const image = await view.capturePage();
+                        signal.throwIfAborted();
+                        if (image.isEmpty())
+                            throw new Error('截图为空');
+                        return image.toDataURL();
+                    }
+                    case 'back':
+                        if (!view.canGoBack())
+                            throw new Error('没有上一页');
+                        references.delete(view);
+                        view.goBack();
+                        return;
+                    case 'forward':
+                        if (!view.canGoForward())
+                            throw new Error('没有下一页');
+                        references.delete(view);
+                        view.goForward();
+                        return;
+                    case 'reload':
+                        references.delete(view);
+                        view.reload();
+                }
+            },
+        };
+    }
     const items = references.get(view);
-    const item = items?.[Number(valid.ref.slice(1)) - 1];
+    const item = items?.scope === scope && items.items.get(valid.ref);
     if (!item)
         throw new Error('快照已失效');
     return {
-        prompt: (valid.kind === 'click' ? '点击 ' : '填写 ' + JSON.stringify(valid.text) + ' 到 ') +
+        prompt: (valid.kind === 'click' ? '点击 ' : valid.kind === 'press' ? '按下 ' + valid.key + ' 于 ' : '填写 ' + JSON.stringify(valid.text) + ' 到 ') +
             valid.ref + ' ' + item.label + '\n' + new URL(view.getURL()).origin,
         run: async () => {
+            signal.throwIfAborted();
             if (references.get(view) !== items)
                 throw new Error('快照已失效');
-            if (valid.kind === 'click')
+            if (valid.kind !== 'type')
                 references.delete(view);
             const args = JSON.stringify({ key: item.key, action: valid });
             if (await view.executeJavaScript('(' + page.toString() + ')(' + args + ')') !== true) {
+                references.delete(view);
                 throw new Error('元素已变化或不可操作');
             }
         },

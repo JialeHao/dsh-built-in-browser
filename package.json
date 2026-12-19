@@ -1,6 +1,6 @@
 {
   "name": "@jialehao/dsh-built-in-browser",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "build": "tsc && node build.mjs",
@@ -42,7 +42,7 @@
       ]
     }
   },
-  "description": "DeepSeek Harness 桌面端右侧栏内置浏览器插件，支持网页导航、快照、输入与点击。",
+  "description": "DeepSeek Harness 桌面端右侧栏内置浏览器插件，支持网页导航、快照、输入、点击、按键、滚动、等待和本地截图。",
   "keywords": [
     "dsh-plugin",
     "deepseek-harness",

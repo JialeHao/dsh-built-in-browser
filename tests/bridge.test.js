@@ -5,23 +5,24 @@ import { JSDOM } from 'jsdom'
 import { apply } from '../dist/index.js'
 
 function setup() {
-  let handle, tool, dispose
+  let handle, dispose
+  const tools = new Map()
   const rpc = { handle(channel, fn) {
     assert.equal(channel, '/dsh-built-in-browser')
     handle = fn
   } }
   apply({
     get: () => ({ rpc }),
-    tools: { register(value) { if (value.name === 'browser_snapshot') tool = value } },
+    tools: { register(value) { tools.set(value.name, value) } },
     effect(init) { dispose = init() },
   })
   const controller = new AbortController()
-  const run = () => tool.execute({}, {
+  const run = (name = 'browser_snapshot', args = {}) => tools.get(name).execute(args, {
     agent: { session: { id: 's1' } }, signal: controller.signal,
   })
   const call = (method, body = {}, kind = 'owner', peerId = 'local') =>
     handle(method, { session: 's1', ...body }, new AbortController().signal, { id: peerId, principal: { kind } })
-  return { run, call, dispose, controller }
+  return { run, call, dispose, controller, tools }
 }
 
 test('owner claim is session scoped and can only be answered once', async () => {
@@ -52,7 +53,14 @@ for (const action of ['cancel', 'dispose']) {
   })
 }
 
-for (const manual of [true, false]) test('packaged desktop client, manual=' + manual, async t => {
+test('all eleven tools register through the host', () => {
+  const { tools, dispose } = setup()
+  assert.deepEqual([...tools.keys()].sort(), 'back click forward open press reload screenshot scroll snapshot type wait'.split(' ').map(name => 'browser_' + name))
+  dispose()
+})
+
+for (const [manual, name] of [[true, 'browser_snapshot'], [false, 'browser_snapshot'], [false, 'browser_screenshot'], [false, 'browser_wait']])
+test('packaged desktop client ' + name + ', manual=' + manual, async t => {
   const { run, call, dispose } = setup()
   t.after(dispose)
   const { window } = new JSDOM(`
@@ -76,7 +84,9 @@ for (const manual of [true, false]) test('packaged desktop client, manual=' + ma
   window.__ModuleLoader__ = { load({ factory }) { client = factory() } }
   window.eval(readFileSync('dist/client.js', 'utf8'))
   window.dshDesktop = { protocolVersion: 1, browser: {} }
-  const pending = run()
+  let captures = 0
+  guest.capturePage = () => { captures++ }
+  const pending = run(name, { ms: 10000 })
   const connection = {
     state: { getSnapshot: () => 'connected' },
     rpc: { call: (_, method, payload) => call(method, payload) },
@@ -90,6 +100,19 @@ for (const manual of [true, false]) test('packaged desktop client, manual=' + ma
     effect(init) { t.after(init()) },
   })
   await new Promise(resolve => setImmediate(resolve))
+  if (name === 'browser_screenshot') {
+    assert.match(window.document.querySelector('dialog[open] textarea').value, /仅在本地/)
+    assert.equal(window.document.querySelectorAll('dialog button').length, 2)
+    window.document.querySelector('dialog button').click()
+    await assert.rejects(pending, /用户取消/)
+    assert.equal(captures, 0)
+    return
+  }
+  if (name === 'browser_wait') {
+    guest.dispatchEvent(new window.Event('focus'))
+    await assert.rejects(pending, /用户取消/)
+    return
+  }
   if (!manual) {
     assert.equal(window.document.querySelector('dialog'), null)
     assert.equal(await pending, 'private sample')
