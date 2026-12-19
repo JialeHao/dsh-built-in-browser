@@ -1,0 +1,329 @@
+window.__ModuleLoader__.load({ id: "dsh-built-in-browser", factory: (require) => {
+    const module = { exports: {} };
+    const exports = module.exports;
+"use strict";
+var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key) && key !== except)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+  }
+  return to;
+};
+var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+// src/client.ts
+var client_exports = {};
+__export(client_exports, {
+  apply: () => apply,
+  inject: () => inject
+});
+module.exports = __toCommonJS(client_exports);
+
+// src/actions.ts
+function validate(action) {
+  if (action.kind === "open") {
+    const url = new URL(action.url);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.href.length > 4096) throw new Error("\u53EA\u5141\u8BB8\u65E0\u51ED\u636E\u7684 HTTP(S) \u7F51\u5740");
+    return { kind: "open", url: url.href };
+  }
+  if (!["click", "type"].includes(action.kind) || !/^e[1-9]\d{0,2}$/.test(action.ref)) {
+    throw new Error("\u8BF7\u4F7F\u7528\u6700\u65B0\u5FEB\u7167\u4E2D\u7684\u5143\u7D20\u7F16\u53F7");
+  }
+  if (action.kind === "type" && (typeof action.text !== "string" || action.text.length > 1e3)) {
+    throw new Error("\u8F93\u5165\u5185\u5BB9\u8FC7\u957F");
+  }
+  return action;
+}
+function page(request) {
+  const selector2 = 'a[href],button,input,textarea,[role="button"]';
+  const controls = [...document.querySelectorAll(selector2)].filter((element2) => {
+    if (!element2.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || element2.closest("[inert],[hidden],[aria-disabled=true]") || element2.matches(":disabled")) return false;
+    if (element2 instanceof HTMLInputElement && !["text", "search", "button", "submit"].includes(element2.type)) return false;
+    if (element2 instanceof HTMLAnchorElement && !/^https?:$/.test(element2.protocol)) return false;
+    return !element2.matches('[autocomplete*="password"],[autocomplete="one-time-code"],[autocomplete^="cc-"]');
+  }).slice(0, 100);
+  const items = controls.map((element2, index2) => {
+    const label = element2.getAttribute("aria-label") || element2.getAttribute("placeholder") || element2.innerText || (element2.matches("input[type=submit],input[type=button]") ? element2.getAttribute("value") : "") || element2.id;
+    const name = (label || "").replace(/\s+/g, " ").slice(0, 100);
+    const key = JSON.stringify([
+      performance.timeOrigin,
+      location.href,
+      index2,
+      element2.tagName,
+      element2.id,
+      element2.getAttribute("type"),
+      element2.getAttribute("href"),
+      name
+    ]);
+    return { key, label: element2.tagName.toLowerCase() + " " + name };
+  });
+  if (!request) return { items, text: document.body?.innerText.slice(0, 8e3) ?? "" };
+  const index = items.findIndex((item) => item.key === request.key);
+  const element = controls[index];
+  if (!element) return false;
+  if (request.action.kind === "click") {
+    element.click();
+    return true;
+  }
+  if (!(element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement && ["text", "search"].includes(element.type)) || element.readOnly) return false;
+  const proto = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, "value").set.call(element, request.action.text);
+  element.dispatchEvent(new Event("input", { bubbles: true }));
+  element.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
+}
+var references = /* @__PURE__ */ new WeakMap();
+async function inspect(view) {
+  references.delete(view);
+  const data = await view.executeJavaScript("(" + page.toString() + ")()");
+  if (typeof data.text !== "string" || !Array.isArray(data.items)) throw new Error("\u5FEB\u7167\u5F02\u5E38");
+  const items = [];
+  let listing = "";
+  for (const item of data.items.slice(0, 100)) {
+    if (typeof item.label !== "string" || typeof item.key !== "string") throw new Error("\u5143\u7D20\u683C\u5F0F\u5F02\u5E38");
+    const line = "[e" + (items.length + 1) + "] " + item.label + "\n";
+    if (listing.length + line.length > 4500) break;
+    listing += line;
+    items.push(item);
+  }
+  return {
+    text: (listing + data.text).slice(0, 8e3),
+    accept() {
+      references.set(view, items);
+    }
+  };
+}
+function prepare(view, action) {
+  const valid = validate(action);
+  if (valid.kind === "open") {
+    return { prompt: "\u6253\u5F00 " + valid.url, run: async () => {
+      references.delete(view);
+      await view.loadURL(valid.url);
+    } };
+  }
+  const items = references.get(view);
+  const item = items?.[Number(valid.ref.slice(1)) - 1];
+  if (!item) throw new Error("\u5FEB\u7167\u5DF2\u5931\u6548");
+  return {
+    prompt: (valid.kind === "click" ? "\u70B9\u51FB " : "\u586B\u5199 " + JSON.stringify(valid.text) + " \u5230 ") + valid.ref + " " + item.label + "\n" + new URL(view.getURL()).origin,
+    run: async () => {
+      if (references.get(view) !== items) throw new Error("\u5FEB\u7167\u5DF2\u5931\u6548");
+      if (valid.kind === "click") references.delete(view);
+      const args = JSON.stringify({ key: item.key, action: valid });
+      if (await view.executeJavaScript("(" + page.toString() + ")(" + args + ")") !== true) {
+        throw new Error("\u5143\u7D20\u5DF2\u53D8\u5316\u6216\u4E0D\u53EF\u64CD\u4F5C");
+      }
+    }
+  };
+}
+
+// src/sidebar.ts
+var uuid = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
+var selector = '[data-sidebar-right-panel][data-sidebar-right-open] [data-sidebar-right-tab] webview[data-sidebar-browser-frame="webview"]';
+function locate(root, session) {
+  const matches = [...root.querySelectorAll(selector)].filter(
+    (view2) => view2.closest("[data-sidebar-right-session]")?.dataset.sidebarRightSession === session && !view2.closest("[hidden]") && view2.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+  );
+  if (!session || matches.length !== 1) throw new Error("\u9700\u8981\u5F53\u524D\u4F1A\u8BDD\u4E2D\u552F\u4E00\u53EF\u89C1\u7684\u5185\u7F6E\u6D4F\u89C8\u5668");
+  const view = matches[0];
+  const lease = view.getAttribute("name") ?? "";
+  const partition = view.getAttribute("partition") ?? "";
+  const prefix = "dsh-sidebar-browser-";
+  if (!uuid.test(lease) || !partition.startsWith(prefix) || !uuid.test(partition.slice(prefix.length)) || typeof view.getURL !== "function" || typeof view.executeJavaScript !== "function") {
+    throw new Error("\u5185\u7F6E\u6D4F\u89C8\u5668\u6807\u8BC6\u6216\u63A5\u53E3\u4E0D\u5339\u914D");
+  }
+  const url = view.getURL();
+  if (!/^https?:\/\//i.test(url)) throw new Error("\u8BF7\u5148\u6253\u5F00 HTTP(S) \u7F51\u9875");
+  return { view, lease, partition, url };
+}
+var snapshot = 'document.body?.innerText.slice(0, 8000) ?? ""';
+function sidebarReader(root, read = (view) => view.executeJavaScript(snapshot)) {
+  return async (session, signal) => {
+    signal.throwIfAborted();
+    const before = locate(root, session);
+    let changed = false;
+    const invalidate = () => {
+      changed = true;
+    };
+    const events = ["did-start-navigation", "destroyed", "render-process-gone"];
+    for (const event of events) before.view.addEventListener(event, invalidate);
+    try {
+      const result = await read(before.view);
+      signal.throwIfAborted();
+      const after = locate(root, session);
+      if (changed || after.view !== before.view || after.url !== before.url || after.lease !== before.lease || after.partition !== before.partition) {
+        throw new Error("\u9875\u9762\u5DF2\u53D8\u5316\uFF0C\u5FEB\u7167\u5DF2\u4E22\u5F03");
+      }
+      if (typeof result !== "string") throw new Error("\u9875\u9762\u5FEB\u7167\u683C\u5F0F\u5F02\u5E38");
+      return result.slice(0, 8e3);
+    } finally {
+      for (const event of events) before.view.removeEventListener(event, invalidate);
+    }
+  };
+}
+
+// src/client.ts
+var inject = ["connection", "workspaces", "sidebarRight"];
+function workspaceKey(list, session) {
+  const snapshot2 = list.getSnapshot();
+  if (snapshot2.phase !== "ready") return;
+  const owners = snapshot2.items.filter((item) => item.sessionIds.includes(session));
+  if (owners.length > 1) return;
+  return owners.length ? "cwd:" + owners[0].path : "session:" + session;
+}
+function currentSession(sidebar) {
+  if (!document.hasFocus() || document.visibilityState !== "visible") return;
+  return sidebar.commandTarget(null)?.sessionId;
+}
+function review(text, signal, action = false) {
+  const dialog = document.createElement("dialog");
+  const label = document.createElement("p");
+  label.textContent = action ? "\u5141\u8BB8\u5728\u5F53\u524D DSH \u53F3\u4FA7\u680F\u6267\u884C\u4EE5\u4E0B\u64CD\u4F5C\u5417\uFF1F" : "\u5141\u8BB8\u5C06\u4EE5\u4E0B\u7F51\u9875\u6587\u5B57\u53D1\u9001\u7ED9\u5F53\u524D DSH \u4F1A\u8BDD\u7684\u6A21\u578B\u5417\uFF1F\u8BF7\u5148\u5220\u9664\u654F\u611F\u5185\u5BB9\u3002";
+  const preview = document.createElement("textarea");
+  preview.readOnly = action;
+  preview.rows = action ? 5 : 14;
+  preview.cols = 56;
+  preview.maxLength = 8e3;
+  preview.value = text;
+  const cancel = document.createElement("button");
+  cancel.textContent = "\u53D6\u6D88";
+  const send = document.createElement("button");
+  send.textContent = action ? "\u6267\u884C\u4E00\u6B21" : "\u53D1\u9001\u9884\u89C8\u5185\u5BB9";
+  dialog.append(label, preview, document.createElement("br"), cancel, send);
+  document.body.append(dialog);
+  return new Promise((resolve, reject) => {
+    const stop = () => resolve(null);
+    signal.addEventListener("abort", stop, { once: true });
+    cancel.onclick = stop;
+    dialog.oncancel = stop;
+    send.onclick = (event) => {
+      if (event.isTrusted && !signal.aborted) resolve(preview.value);
+    };
+    try {
+      dialog.showModal();
+    } catch (error) {
+      reject(error);
+    }
+  }).finally(() => dialog.remove());
+}
+function apply(ctx) {
+  const desktop = window.dshDesktop;
+  if (desktop?.protocolVersion !== 1 || !desktop.browser) return;
+  const connection = ctx.get("connection");
+  const { list } = ctx.get("workspaces");
+  const sidebar = ctx.get("sidebarRight");
+  const activeSession = () => currentSession(sidebar);
+  ctx.effect(() => {
+    const lifetime = new AbortController();
+    async function call(method, payload) {
+      const result = await connection.rpc.call(
+        "/dsh-built-in-browser",
+        method,
+        payload,
+        AbortSignal.any([lifetime.signal, AbortSignal.timeout(5e3)])
+      );
+      if (!result.ok) throw new Error(result.error.message);
+      return result.value;
+    }
+    async function poll() {
+      const session = activeSession();
+      if (!session || connection.state.getSnapshot() !== "connected") return;
+      const key = workspaceKey(list, session);
+      if (!key) return;
+      const response = await call("poll", { session });
+      const job = typeof response === "string" ? { id: response } : response;
+      if (!job) return;
+      const { id, action } = job;
+      if (typeof id !== "string") return;
+      const request = new AbortController();
+      const signal = AbortSignal.any([request.signal, lifetime.signal, AbortSignal.timeout(29e3)]);
+      const cancel = () => request.abort();
+      let text = null;
+      try {
+        signal.throwIfAborted();
+        if (activeSession() !== session || workspaceKey(list, session) !== key) return;
+        const unsubscribe = list.subscribe(() => {
+          if (workspaceKey(list, session) !== key) cancel();
+        });
+        signal.addEventListener("abort", unsubscribe, { once: true });
+        window.addEventListener("blur", cancel, { signal });
+        const hasBrowser = () => sidebar.openTabs.getSnapshot().some((tab) => tab.sessionId === session && tab.kind === "browser");
+        const monitor = async () => {
+          if (signal.aborted) return;
+          try {
+            if (activeSession() !== session || !await call("active", { session, id })) return cancel();
+            if (!signal.aborted) setTimeout(monitor, 1e3);
+          } catch {
+            cancel();
+          }
+        };
+        void monitor();
+        if (action?.kind === "open" && !hasBrowser()) {
+          validate(action);
+          const consent = await review("\u5728\u65B0\u5185\u7F6E\u6807\u7B7E\u9875\u6253\u5F00 " + action.url, signal, true);
+          if (consent === null || !await call("active", { session, id })) return;
+          if (signal.aborted || activeSession() !== session || hasBrowser()) return;
+          sidebar.openTab("browser", { params: { url: action.url } });
+          text = "\u5DF2\u8BF7\u6C42\u6253\u5F00\u5185\u7F6E\u6807\u7B7E\u9875\uFF0C\u8BF7\u8BFB\u53D6\u5FEB\u7167\u786E\u8BA4\u52A0\u8F7D\u7ED3\u679C";
+          return;
+        }
+        const { view, url } = locate(document, session);
+        view.addEventListener("did-start-navigation", cancel, { signal });
+        view.addEventListener("destroyed", cancel, { signal });
+        if (action) {
+          const operation = prepare(view, action);
+          const approved2 = await review(operation.prompt, signal, true);
+          if (approved2 === null || !await call("active", { session, id })) return;
+          const current = locate(document, session);
+          if (signal.aborted || activeSession() !== session || current.view !== view || current.url !== url) return;
+          await operation.run();
+          text = "\u5DF2\u6267\u884C\u4E00\u6B21\uFF0C\u8BF7\u8BFB\u53D6\u65B0\u5FEB\u7167\u786E\u8BA4\u7ED3\u679C";
+          return;
+        }
+        let accept;
+        const read = sidebarReader(document, async (target) => {
+          const result = await inspect(target);
+          accept = result.accept;
+          return result.text;
+        });
+        const snapshot2 = await new Promise((resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          read(session, signal).then(resolve, reject);
+        });
+        signal.throwIfAborted();
+        const approved = await review(snapshot2, signal);
+        if (approved === null || !await call("active", { session, id })) return;
+        if (!signal.aborted && activeSession() === session && locate(document, session).view === view) {
+          accept?.();
+          text = approved;
+        }
+      } finally {
+        cancel();
+        if (!lifetime.signal.aborted) await call("reply", { session, id, text });
+      }
+    }
+    let timer;
+    async function tick() {
+      try {
+        await poll();
+      } catch {
+      }
+      if (!lifetime.signal.aborted) timer = setTimeout(tick, 1e3);
+    }
+    void tick();
+    return () => {
+      lifetime.abort();
+      clearTimeout(timer);
+    };
+  }, "sidebar: desktop requests");
+}
+return module.exports; } });

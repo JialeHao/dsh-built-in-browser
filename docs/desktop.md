@@ -1,0 +1,61 @@
+# 桌面端验证记录
+
+## 源码基线
+
+官方标签 dsh-v0.3.0-rc.4，提交 22a53e17f6b4c38096bfa655da76c46f2f9887b3。
+
+- 桌面端使用 Electron WebView，网页端使用 iframe。[侧栏浏览器说明](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/client/ui-sidebar-browser/README.zh.md)
+- 展开面板包含会话 ID，标签使用 data-sidebar-right-tab。[SidebarRight.tsx](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/client/ui-sidebar-right/src/client/shell/SidebarRight.tsx)
+- WebView 带有 sidebarBrowserFrame 标记，name 和 partition 来自宿主预留的租约和分区。[ElectronWebviewPresentation.ts](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/client/ui-sidebar-browser/src/client/electron/ElectronWebviewPresentation.ts)
+- 分区按工作区分配，生命周期限于进程。桥接接口提供申请、释放和监听打开请求。页面自动化需要另行验证。[分区管理](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/apps/desktop/src/browser-guests.ts) · [预加载接口](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/apps/desktop/src/preload-browser.ts)
+
+## 原型边界
+
+工具从执行上下文取得会话 ID，模型无权指定目标。渲染端从展开的侧栏中选择唯一可见的匹配页面，检查租约和分区格式，仅在 HTTP(S) 页面执行固定的正文读取脚本。返回上限为 8000 个 UTF-16 代码单元。导航事件、目标变化或任务取消会使结果作废。
+
+DOM 标记和分区格式只用于识别候选对象，无法证明工作区归属。页面正文仍可能含有敏感信息。客户端先展示可编辑预览。当前缺少可靠的自动脱敏，只允许使用无敏感内容的测试页。
+
+## 0.1.0-dev.1 通信实现
+
+宿主通过 Cordis 注册 browser_snapshot 和 /dsh-built-in-browser 通道。Agent 执行上下文决定会话。每个会话仅保留一个等待请求，任务取消、30 秒超时或插件卸载都会释放请求。客户端使用 DSH 原生 Connection RPC，每秒检查一次前台面板，只有 owner 可以领取，回复必须匹配领取方的 Peer、会话和一次性 ID。
+
+客户端按 DSH 的工作区列表跟踪会话所属目录，未分组会话按会话 ID 隔离。目录仅用于本地比较。窗口失焦、页面导航、工作区切换或连接异常会中止审阅。预览使用插件临时对话框，用户可编辑或拒绝。当前实现没有独立后台服务或浏览器进程。
+
+Peer 可能由多个窗口共用。前台检查、会话归属和请求 ID 仍需多窗口实测，不能据此认定已获得可信窗口身份证明。RPC 测试使用模拟传输和模拟 WebView，覆盖请求领取、回传、取消、卸载、超时和用户拒绝。
+
+## 初始验证计划（执行记录见下文）
+
+1. 验证官方客户端插件能否访问宿主文档和现有 WebView 方法。接口受限时记录宿主限制，保留原生隔离。
+2. 通过宿主支持的通信机制绑定可信窗口、工作区、会话和请求 ID。实现超时、取消、卸载清理，拒绝错误来源和迟到响应。
+3. 接入读取授权、敏感内容处理和工具注册。使用两个工作区、两个会话和含唯一测试文字的本地测试页，核对返回值与当前可见页一致。
+4. 切换会话、关闭页面、重载同一地址、取消任务和禁用插件，确认旧结果无法进入对话。完成只读验证后再接入导航、输入与点击。
+
+## 0.1.0-dev.1 宿主实测
+
+在隔离 DSH_HOME 的 web 配置中以本地链接加载本包及其 cordis.patch.yml，使用官方 @deepseek-ai/dsh 0.3.0-rc.4 执行 `dsh web --no-open`。首次加载发现 RPC 注册必须等待 webServer，已补入宿主 inject。修复后启动无激活警告，使用本机认证 HTTP 客户端验证以下结果。
+
+- 宿主首页返回 200，启动资源包含本插件，组合脚本包含当前构建的 client.js。
+- 没有等待任务时，poll 返回成功且值为 null。
+- 缺少有效任务 ID 时，reply 返回 sidebar/invalid。
+
+该检查覆盖宿主加载、资源分发与路由。普通 Web 客户端缺少 dshDesktop.browser 时会退出。Electron 真实页面、模型调用和人工确认发送仍需单独验证。
+
+## 0.1.0-rc.1 集成验证
+
+测试使用 Linux 虚拟显示器、通过官方 SHA-256 校验的 Electron 44.11.5 和 DSH 0.3.0-rc.4。先独立运行官方 DesktopBrowserGuests、createDesktopBrowserBridge、ElectronWebviewPresentation 组件，再在 Electron 测试窗口加载官方 DSH Web 宿主的完整 UI。测试配置显式启用官方 ui-sidebar-browser，桌面端默认启用此组件。测试配置及驱动位于仓库外，插件包只注册自身。
+
+1. 通过 workspaceRegistry 和 sessionController 创建隔离工作区和会话。使用测试驱动向该会话 Agent 的 ctx.tools.execute 提交原生工具调用。
+2. 在没有浏览器标签的会话调用 browser_open，使用回环地址的搜索测试页，确认原生右侧栏创建标签。另在组件测试中验证同一 WebView 的 loadURL 导航。
+3. 调用 browser_snapshot，确认返回 e1 查询框和 e2 搜索按钮。测试窗口逐次确认预览。
+4. 调用 browser_type 填入 DeepSeek，调用 browser_click 点击 e2，再次调用 browser_snapshot。断言正文包含“DeepSeek 搜索结果”。
+5. 每次操作只传递编号和数据，页面检查函数由插件固定。页面时间源、地址、索引、类型和标签等信息参与元素复核。点击消耗快照。相同特征的动态替换仍可能无法区分。
+
+上述链路已跑通。官方生产桌面安装包、原生对话驱动的在线模型、百度真实站点以及多窗口隔离仍待单独验证。云环境未提供模型配置，对 www.baidu.com 的 HTTPS 请求被网络代理以 403 拒绝。测试驱动没有调用系统浏览器。
+
+### 正式版本验收
+
+在有模型访问权限和百度网络访问的正式桌面端，以原生对话请求“使用内置浏览器打开百度，搜索 DeepSeek，然后告诉我搜索结果”。核实所有页面动作均发生在右侧栏、模型返回与页面一致。随后打开另一个会话和窗口，确认任务不会误用其它页面。最后停用并卸载插件，核实工具消失，手动浏览与原生会话仍可使用。
+
+### 安装与移除记录
+
+将 npm pack 生成的 0.1.0-rc.1 压缩包安装到独立测试 profile，重启宿主后重新执行上述五次工具调用，结果通过。移除依赖及 profile 的插件声明并重启，工具注册表中四个名称均已消失，启动资源不再包含插件，原 RPC POST 返回 405。手动打开原生右侧栏 Browser 后可见地址栏 Enter an HTTP(S) address。此项验证覆盖重启后的卸载，运行时停用另有模拟取消测试。
