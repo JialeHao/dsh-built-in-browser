@@ -39,3 +39,18 @@ test('ordinary searches can run automatically but sensitive prompts require revi
   assert.equal(needsReview('execute', '点击 e3 确认付款'), true)
   assert.equal(needsReview('send', '验证码：123456'), true)
 })
+
+test('settings reflect temporary grants and switching off revokes them without enabling other sessions', () => {
+  const prefs = new Preferences()
+  const modes = []
+  const unsubscribe = prefs.subscribe(() => modes.push(prefs.mode()))
+  assert.equal(prefs.mode(), 'automatic')
+  prefs.setDefault(false)
+  prefs.allowSession('one')
+  assert.equal(prefs.enabled('two'), false)
+  prefs.setDefault(false)
+  assert.equal(prefs.enabled('one'), false)
+  unsubscribe()
+  prefs.setDefault(true)
+  assert.deepEqual(modes, ['manual', 'temporary', 'manual'])
+})

@@ -3,6 +3,12 @@ const setting = prefix + 'enabled';
 export class Preferences {
     sessions = new Set();
     automatic = true;
+    listeners = new Set();
+    subscribe = (listener) => {
+        this.listeners.add(listener);
+        return () => { this.listeners.delete(listener); };
+    };
+    mode = () => this.automatic ? 'automatic' : this.sessions.size ? 'temporary' : 'manual';
     constructor() {
         try {
             const current = localStorage.getItem(setting);
@@ -25,10 +31,12 @@ export class Preferences {
     }
     allowSession(session) {
         this.sessions.add(session);
+        this.listeners.forEach(listener => listener());
     }
     setDefault(value) {
         this.automatic = value;
         this.sessions.clear();
+        this.listeners.forEach(listener => listener());
         try {
             localStorage.setItem(setting, String(value));
         }

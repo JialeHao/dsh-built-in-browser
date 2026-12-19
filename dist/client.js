@@ -34,6 +34,14 @@ var setting = prefix + "enabled";
 var Preferences = class {
   sessions = /* @__PURE__ */ new Set();
   automatic = true;
+  listeners = /* @__PURE__ */ new Set();
+  subscribe = (listener) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+  mode = () => this.automatic ? "automatic" : this.sessions.size ? "temporary" : "manual";
   constructor() {
     try {
       const current = localStorage.getItem(setting);
@@ -53,10 +61,12 @@ var Preferences = class {
   }
   allowSession(session) {
     this.sessions.add(session);
+    this.listeners.forEach((listener) => listener());
   }
   setDefault(value) {
     this.automatic = value;
     this.sessions.clear();
+    this.listeners.forEach((listener) => listener());
     try {
       localStorage.setItem(setting, String(value));
     } catch {
@@ -74,30 +84,68 @@ function needsReview(key, text) {
 function registerSettings(slots, preferences) {
   const name = "plugins.bundle.config";
   slots.inject(name, () => slots.register({ name, key: "dsh-built-in-browser" }, function Settings() {
-    const { createElement: h, useState } = require("react");
-    const [automatic, setAutomatic] = useState(preferences.enabled());
+    const { createElement: h, useSyncExternalStore } = require("react");
+    const mode = useSyncExternalStore(preferences.subscribe, preferences.mode);
     return h(
       "section",
       null,
+      h("style", null, `
+        input.dsh-browser-switch {
+          appearance: none;
+          box-sizing: border-box;
+          flex: none;
+          width: 36px;
+          height: 20px;
+          margin: 0;
+          padding: 2px;
+          border: 0;
+          border-radius: 10px;
+          color: inherit;
+          background: color-mix(in srgb, currentColor 22%, transparent);
+          cursor: pointer;
+        }
+        input.dsh-browser-switch:checked { background: currentColor; }
+        input.dsh-browser-switch::before {
+          content: "";
+          display: block;
+          width: 16px;
+          height: 16px;
+          border-radius: 50%;
+          background: white;
+        }
+        input.dsh-browser-switch:checked::before {
+          transform: translateX(16px);
+          background: light-dark(white, #101114);
+        }
+        input.dsh-browser-switch:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+        @media (prefers-reduced-motion: no-preference) {
+          input.dsh-browser-switch::before { transition: transform 150ms ease; }
+        }
+      `),
       h(
         "label",
-        { style: { display: "block", marginBlock: 10 } },
+        { style: { display: "flex", alignItems: "center", gap: 16, cursor: "pointer", paddingBlock: 10 } },
+        h(
+          "span",
+          { style: { flex: 1, fontSize: 14, fontWeight: 500 } },
+          "\u81EA\u52A8\u6267\u884C\u6D4F\u89C8\u5668\u64CD\u4F5C\u5E76\u53D1\u9001\u7F51\u9875\u5185\u5BB9",
+          h(
+            "span",
+            { style: { display: "block", marginTop: 4, fontSize: 12, fontWeight: 400, opacity: 0.65, lineHeight: 1.6 } },
+            mode === "temporary" ? "\u4EC5\u4E34\u65F6\u6388\u6743\u7684\u4F1A\u8BDD\u5DF2\u5F00\u542F\u3002\u5173\u95ED\u5C06\u6E05\u9664\u672C\u7A97\u53E3\u7684\u4E34\u65F6\u6388\u6743\u3002" : "",
+            "\u5F00\u542F\u540E\uFF0C\u6D4F\u89C8\u5668\u4F1A\u81EA\u52A8\u6253\u5F00\u7F51\u9875\u3001\u8F93\u5165\u3001\u70B9\u51FB\uFF0C\u5E76\u5C06\u9875\u9762\u6B63\u6587\u548C\u5143\u7D20\u5217\u8868\u53D1\u9001\u7ED9\u6A21\u578B\u3002\u4EC5\u5728\u53EF\u4FE1\u9875\u9762\u4F7F\u7528\u3002"
+          )
+        ),
         h("input", {
+          className: "dsh-browser-switch",
           type: "checkbox",
-          checked: automatic,
+          role: "switch",
+          checked: mode !== "manual",
           onChange(event) {
-            const checked = event.currentTarget.checked;
-            preferences.setDefault(checked);
-            setAutomatic(checked);
+            preferences.setDefault(event.currentTarget.checked);
           }
-        }),
-        " \u81EA\u52A8\u6267\u884C\u6D4F\u89C8\u5668\u64CD\u4F5C\u5E76\u53D1\u9001\u7F51\u9875\u5185\u5BB9"
-      ),
-      h("p", null, "\u5F00\u542F\u540E\uFF0C\u6D4F\u89C8\u5668\u4F1A\u81EA\u52A8\u6253\u5F00\u7F51\u9875\u3001\u8F93\u5165\u3001\u70B9\u51FB\uFF0C\u5E76\u5C06\u9875\u9762\u6B63\u6587\u548C\u5143\u7D20\u5217\u8868\u53D1\u9001\u7ED9\u6A21\u578B\u3002\u4EC5\u5728\u53EF\u4FE1\u9875\u9762\u4F7F\u7528\u3002"),
-      h("button", { type: "button", onClick() {
-        preferences.setDefault(false);
-        setAutomatic(false);
-      } }, "\u6062\u590D\u9010\u6B21\u786E\u8BA4\u5E76\u6E05\u9664\u672C\u7A97\u53E3\u4E34\u65F6\u6388\u6743")
+        })
+      )
     );
   }));
 }
