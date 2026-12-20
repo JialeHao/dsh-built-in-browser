@@ -3,8 +3,6 @@ import type { SnapshotReader } from './tool.js'
 interface Guest extends HTMLElement {
   canGoBack(): boolean
   canGoForward(): boolean
-  goBack(): void
-  goForward(): void
   reload(): void
   capturePage(): Promise<{ isEmpty(): boolean; toDataURL(): string }>
   getURL(): string

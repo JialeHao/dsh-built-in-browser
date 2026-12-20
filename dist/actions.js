@@ -175,13 +175,13 @@ export function prepare(view, action, scope = '', signal = new AbortController()
                         if (!view.canGoBack())
                             throw new Error('没有上一页');
                         references.delete(view);
-                        view.goBack();
+                        await view.executeJavaScript('window.history.back()');
                         return;
                     case 'forward':
                         if (!view.canGoForward())
                             throw new Error('没有下一页');
                         references.delete(view);
-                        view.goForward();
+                        await view.executeJavaScript('window.history.forward()');
                         return;
                     case 'reload':
                         references.delete(view);

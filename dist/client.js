@@ -322,12 +322,12 @@ function prepare(view, action, scope = "", signal = new AbortController().signal
           case "back":
             if (!view.canGoBack()) throw new Error("\u6CA1\u6709\u4E0A\u4E00\u9875");
             references.delete(view);
-            view.goBack();
+            await view.executeJavaScript("window.history.back()");
             return;
           case "forward":
             if (!view.canGoForward()) throw new Error("\u6CA1\u6709\u4E0B\u4E00\u9875");
             references.delete(view);
-            view.goForward();
+            await view.executeJavaScript("window.history.forward()");
             return;
           case "reload":
             references.delete(view);
@@ -493,7 +493,7 @@ function apply(ctx) {
     const lifetime = new AbortController();
     async function call(method, payload) {
       const result = await connection.rpc.call(
-        "/dsh-built-in-browser",
+        "/dsh-built-in-browser-020",
         method,
         payload,
         AbortSignal.any([lifetime.signal, AbortSignal.timeout(5e3)])

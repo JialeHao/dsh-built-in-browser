@@ -128,8 +128,8 @@ test('navigation checks history and consumes references', async t => {
   view.canGoBack = () => false
   await assert.rejects(prepare(view, { kind: 'back' }).run(), /上一页/)
   view.canGoBack = view.canGoForward = () => true
-  view.goBack = () => calls.push('back')
-  view.goForward = () => calls.push('forward')
+  view.document.defaultView.history.back = () => calls.push('back')
+  view.document.defaultView.history.forward = () => calls.push('forward')
   view.reload = () => calls.push('reload')
   for (const kind of ['back', 'forward', 'reload']) {
     const snapshot = await inspect(view)

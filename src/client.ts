@@ -119,7 +119,7 @@ export function apply(ctx: Context) {
   ctx.effect(() => {
     const lifetime = new AbortController()
     async function call(method: string, payload: object) {
-      const result = await connection.rpc.call('/dsh-built-in-browser', method, payload,
+      const result = await connection.rpc.call('/dsh-built-in-browser-020', method, payload,
         AbortSignal.any([lifetime.signal, AbortSignal.timeout(5000)]))
       if (!result.ok) throw new Error(result.error.message)
       return result.value

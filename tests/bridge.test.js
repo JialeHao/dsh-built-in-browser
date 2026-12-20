@@ -8,7 +8,7 @@ function setup() {
   let handle, dispose
   const tools = new Map()
   const rpc = { handle(channel, fn) {
-    assert.equal(channel, '/dsh-built-in-browser')
+    assert.equal(channel, '/dsh-built-in-browser-020')
     handle = fn
   } }
   apply({
@@ -89,7 +89,7 @@ test('packaged desktop client ' + name + ', manual=' + manual, async t => {
   const pending = run(name, { ms: 10000 })
   const connection = {
     state: { getSnapshot: () => 'connected' },
-    rpc: { call: (_, method, payload) => call(method, payload) },
+    rpc: { call: (path, method, payload) => { assert.equal(path, '/dsh-built-in-browser-020'); return call(method, payload) } },
   }
   const list = {
     getSnapshot: () => ({ phase: 'ready', items: [] }),
