@@ -269,3 +269,24 @@ test('100 controls maximum and previous workspace cannot reuse a reference', asy
   const action = { kind: 'click', ref: reference(snapshot, 'button') }
   for (const scope of ['C:\\work\\B', '/Users/test/A']) assert.throws(() => prepare(view, action, scope))
 })
+
+test('destroy and disable release all observers, including after re-enable', async t => {
+  const view = page(t)
+  const target = new EventTarget()
+  view.addEventListener = target.addEventListener.bind(target)
+  view.removeEventListener = target.removeEventListener.bind(target)
+  const { getEventListeners } = await import('node:events')
+  for (let i = 0; i < 100; i++) {
+    const lifetime = new AbortController()
+    const snap = await inspect(view, '', lifetime.signal)
+    snap.accept()
+    const action = { kind: 'click', ref: reference(snap, 'button') }
+    assert.ok(prepare(view, action))
+    if (i % 2) lifetime.abort()
+    else target.dispatchEvent(new Event('destroyed'))
+    assert.throws(() => prepare(view, action))
+    assert.equal(getEventListeners(lifetime.signal, 'abort').length, 0)
+    for (const event of ['destroyed', 'did-start-navigation', 'render-process-gone', 'did-navigate-in-page'])
+      assert.equal(getEventListeners(target, event).length, 0)
+  }
+})

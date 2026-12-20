@@ -24,6 +24,10 @@ export function apply(ctx: Context) {
         !body || typeof body !== 'object' || !('session' in body) ||
         typeof body.session !== 'string') return denied
     const job = pending.get(body.session)
+    if (method === 'leave') {
+      if (job && !job.peerId) job.finish(new Error('已离开原会话，操作未执行，请返回后重新发起'))
+      return { ok: true, value: null }
+    }
     if (method === 'poll') {
       if (!job || job.peerId) return { ok: true, value: null }
       job.peerId = peer.id
@@ -39,7 +43,7 @@ export function apply(ctx: Context) {
     else job.finish(new Error('用户取消或内置页面不可用'))
     return { ok: true, value: null }
   }
-  connection.rpc.handle('/dsh-built-in-browser-100', handle)
+  connection.rpc.handle('/dsh-built-in-browser-v1', handle)
   ctx.effect(() => () => {
     for (const job of pending.values()) job.finish(new Error('插件已停用'))
   }, 'sidebar: pending snapshots')
@@ -47,7 +51,11 @@ export function apply(ctx: Context) {
     if (pending.has(session)) throw new Error('当前会话正在等待浏览器操作')
     const cancel = () => finish(new Error('任务已取消'))
     const timer = setTimeout(() => finish(new Error('内置浏览器请求超时')), 30000)
+    const claimTimer = setTimeout(() => {
+      if (!pending.get(session)?.peerId) finish(new Error('当前会话未在前台响应，操作未执行，请返回后重新发起'))
+    }, 3500)
     function finish(value: string | Error) {
+      clearTimeout(claimTimer)
       clearTimeout(timer)
       signal.removeEventListener('abort', cancel)
       pending.delete(session)

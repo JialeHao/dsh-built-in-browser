@@ -129,14 +129,20 @@ export function apply(ctx: Context) {
       document.addEventListener(event, takeover, { capture: true, signal: lifetime.signal })
     }
     async function call(method: string, payload: object) {
-      const result = await connection.rpc.call('/dsh-built-in-browser-100', method, payload,
+      const result = await connection.rpc.call('/dsh-built-in-browser-v1', method, payload,
         AbortSignal.any([lifetime.signal, AbortSignal.timeout(5000)]))
       if (!result.ok) throw new Error(result.error.message)
       return result.value
     }
+    let previousSession: string | undefined
     async function poll() {
       const session = activeSession()
-      if (!session || connection.state.getSnapshot() !== 'connected') return
+      if (connection.state.getSnapshot() !== 'connected') return
+      if (previousSession && previousSession !== session) {
+        await call('leave', { session: previousSession })
+      }
+      previousSession = session
+      if (!session || activeSession() !== session) return
       const key = workspaceKey(list, session)
       if (!key) return
       const response = await call('poll', { session })
@@ -169,10 +175,11 @@ export function apply(ctx: Context) {
           tab.sessionId === session && tab.kind === 'browser')
         let monitorTimer: ReturnType<typeof setTimeout>
         signal.addEventListener('abort', () => clearTimeout(monitorTimer), { once: true })
+        let targetVisible = () => true
         const monitor = async () => {
           if (signal.aborted) return
           try {
-            if (activeSession() !== session || !await call('active', { session, id })) return cancel()
+            if (activeSession() !== session || !targetVisible() || !await call('active', { session, id })) return cancel()
             if (!signal.aborted) monitorTimer = setTimeout(monitor, 1000)
           } catch { cancel() }
         }
@@ -193,6 +200,7 @@ export function apply(ctx: Context) {
           const current = locate(document, session)
           return current.view === view && current.url === url && current.lease === lease && current.partition === partition
         }
+        targetVisible = stillCurrent
         const resume = paused.has(view)
         view.addEventListener('render-process-gone', cancel, { signal })
         view.addEventListener('focus', cancel, { signal })
@@ -204,6 +212,7 @@ export function apply(ctx: Context) {
           const approved = await confirm(operation.prompt, true, resume)
           if (approved === null || !await call('active', { session, id })) return
           if (!stillCurrent()) return
+          if (['open', 'back', 'forward', 'reload'].includes(action.kind)) targetVisible = () => true
           paused.delete(view)
           const image = await new Promise<string | void>((resolve, reject) => {
             signal.addEventListener('abort', () => reject(signal.reason), { once: true })

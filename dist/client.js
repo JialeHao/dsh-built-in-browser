@@ -309,10 +309,17 @@ async function inspect(view, scope = "", lifetime) {
       if (lifetime && !watched.has(view)) {
         watched.add(view);
         const clear = () => references.delete(view);
-        lifetime.addEventListener("abort", clear, { once: true });
-        for (const event of ["did-start-navigation", "did-navigate-in-page", "destroyed", "render-process-gone"]) {
-          view.addEventListener(event, clear, { signal: lifetime });
-        }
+        const events = ["did-start-navigation", "did-navigate-in-page", "render-process-gone"];
+        const dispose = () => {
+          clear();
+          watched.delete(view);
+          lifetime.removeEventListener("abort", dispose);
+          view.removeEventListener("destroyed", dispose);
+          for (const event of events) view.removeEventListener(event, clear);
+        };
+        lifetime.addEventListener("abort", dispose, { once: true });
+        view.addEventListener("destroyed", dispose);
+        for (const event of events) view.addEventListener(event, clear);
       }
     }
   };
@@ -566,7 +573,7 @@ function apply(ctx) {
     }
     async function call(method, payload) {
       const result = await connection.rpc.call(
-        "/dsh-built-in-browser-100",
+        "/dsh-built-in-browser-v1",
         method,
         payload,
         AbortSignal.any([lifetime.signal, AbortSignal.timeout(5e3)])
@@ -574,9 +581,15 @@ function apply(ctx) {
       if (!result.ok) throw new Error(result.error.message);
       return result.value;
     }
+    let previousSession;
     async function poll() {
       const session = activeSession();
-      if (!session || connection.state.getSnapshot() !== "connected") return;
+      if (connection.state.getSnapshot() !== "connected") return;
+      if (previousSession && previousSession !== session) {
+        await call("leave", { session: previousSession });
+      }
+      previousSession = session;
+      if (!session || activeSession() !== session) return;
       const key = workspaceKey(list, session);
       if (!key) return;
       const response = await call("poll", { session });
@@ -610,10 +623,11 @@ function apply(ctx) {
         const hasBrowser = () => sidebar.openTabs.getSnapshot().some((tab) => tab.sessionId === session && tab.kind === "browser");
         let monitorTimer;
         signal.addEventListener("abort", () => clearTimeout(monitorTimer), { once: true });
+        let targetVisible = () => true;
         const monitor = async () => {
           if (signal.aborted) return;
           try {
-            if (activeSession() !== session || !await call("active", { session, id })) return cancel();
+            if (activeSession() !== session || !targetVisible() || !await call("active", { session, id })) return cancel();
             if (!signal.aborted) monitorTimer = setTimeout(monitor, 1e3);
           } catch {
             cancel();
@@ -636,6 +650,7 @@ function apply(ctx) {
           const current = locate(document, session);
           return current.view === view && current.url === url && current.lease === lease && current.partition === partition;
         };
+        targetVisible = stillCurrent;
         const resume = paused.has(view);
         view.addEventListener("render-process-gone", cancel, { signal });
         view.addEventListener("focus", cancel, { signal });
@@ -647,6 +662,7 @@ function apply(ctx) {
           const approved2 = await confirm(operation.prompt, true, resume);
           if (approved2 === null || !await call("active", { session, id })) return;
           if (!stillCurrent()) return;
+          if (["open", "back", "forward", "reload"].includes(action.kind)) targetVisible = () => true;
           paused.delete(view);
           const image = await new Promise((resolve, reject) => {
             signal.addEventListener("abort", () => reject(signal.reason), { once: true });

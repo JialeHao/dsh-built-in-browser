@@ -8,7 +8,7 @@ function setup() {
   let handle, dispose
   const tools = new Map()
   const rpc = { handle(channel, fn) {
-    assert.equal(channel, '/dsh-built-in-browser-100')
+    assert.equal(channel, '/dsh-built-in-browser-v1')
     handle = fn
   } }
   apply({
@@ -97,7 +97,7 @@ test('packaged desktop client ' + name + ', manual=' + manual + ', timeout=' + t
   const pending = run(name, { ms: 10000 })
   const connection = {
     state: { getSnapshot: () => 'connected' },
-    rpc: { call: (path, method, payload) => { assert.equal(path, '/dsh-built-in-browser-100'); return call(method, payload) } },
+    rpc: { call: (path, method, payload) => { assert.equal(path, '/dsh-built-in-browser-v1'); return call(method, payload) } },
   }
   const list = {
     getSnapshot: () => ({ phase: 'ready', items: [] }),
@@ -150,4 +150,17 @@ test('timeout clears the claim and permits a fresh request', async t => {
   assert.equal((await call('reply', { id: first.value, text: 'late' })).ok, false)
   dispose()
   await assert.rejects(retry, /停用/)
+})
+
+test('unclaimed actions cannot dispatch on return after switch or inactivity', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { run, call } = setup()
+  const pending = run('browser_click', { ref: 'e1' })
+  assert.equal((await call('leave', {}, 'viewer')).ok, false)
+  await call('leave')
+  await assert.rejects(pending, /离开原会话/)
+  const next = run('browser_wait', { ms: 15000 })
+  t.mock.timers.tick(3500)
+  await assert.rejects(next, /未在前台/)
+  assert.equal((await call('poll')).value, null)
 })

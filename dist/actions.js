@@ -173,10 +173,19 @@ export async function inspect(view, scope = '', lifetime) {
             if (lifetime && !watched.has(view)) {
                 watched.add(view);
                 const clear = () => references.delete(view);
-                lifetime.addEventListener('abort', clear, { once: true });
-                for (const event of ['did-start-navigation', 'did-navigate-in-page', 'destroyed', 'render-process-gone']) {
-                    view.addEventListener(event, clear, { signal: lifetime });
-                }
+                const events = ['did-start-navigation', 'did-navigate-in-page', 'render-process-gone'];
+                const dispose = () => {
+                    clear();
+                    watched.delete(view);
+                    lifetime.removeEventListener('abort', dispose);
+                    view.removeEventListener('destroyed', dispose);
+                    for (const event of events)
+                        view.removeEventListener(event, clear);
+                };
+                lifetime.addEventListener('abort', dispose, { once: true });
+                view.addEventListener('destroyed', dispose);
+                for (const event of events)
+                    view.addEventListener(event, clear);
             }
         },
     };
