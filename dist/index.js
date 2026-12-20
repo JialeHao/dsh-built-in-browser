@@ -33,7 +33,7 @@ export function apply(ctx) {
             job.finish(new Error('用户取消或内置页面不可用'));
         return { ok: true, value: null };
     };
-    connection.rpc.handle('/dsh-built-in-browser-020', handle);
+    connection.rpc.handle('/dsh-built-in-browser-030', handle);
     ctx.effect(() => () => {
         for (const job of pending.values())
             job.finish(new Error('插件已停用'));

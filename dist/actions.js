@@ -66,7 +66,12 @@ function page(request) {
     const signature = JSON.stringify([hash, items]);
     if (!request) {
         scope[slot] = { nodes: controls, signature, id: id };
-        return { items, text };
+        const main = document.querySelector('main,[role=main]');
+        const content = main?.innerText?.trim();
+        const busy = document.readyState === 'loading' || main?.matches('[aria-busy=true]') ||
+            /^(loading|加载中|正在加载)[.… ]*$/i.test(content || text.trim()) ||
+            (!text.trim() && !items.length);
+        return { items, text: content || text, busy };
     }
     if (!previous || previous.signature !== signature ||
         controls.some((node, i) => previous.nodes[i] !== node))
@@ -121,11 +126,12 @@ export async function inspect(view, scope = '', lifetime) {
         items.set(ref, item);
     }
     return {
+        busy: data.busy,
         text: (listing + data.text).slice(0, 8000),
         accept() {
             if (lifetime?.aborted)
                 return;
-            references.set(view, { scope, items });
+            references.set(view, { scope, items, filled: new Set() });
             if (lifetime && !watched.has(view)) {
                 watched.add(view);
                 const clear = () => references.delete(view);
@@ -135,6 +141,28 @@ export async function inspect(view, scope = '', lifetime) {
             }
         },
     };
+}
+export async function readReady(view, scope, lifetime, signal, current) {
+    for (const delay of [0, 500, 1500]) {
+        signal.throwIfAborted();
+        if (delay)
+            await new Promise((resolve, reject) => {
+                const abort = () => { clearTimeout(timer); reject(signal.reason); };
+                const timer = setTimeout(() => {
+                    signal.removeEventListener('abort', abort);
+                    resolve();
+                }, delay);
+                signal.addEventListener('abort', abort, { once: true });
+            });
+        signal.throwIfAborted();
+        if (!current())
+            throw new Error('页面已变化');
+        const result = await inspect(view, scope, lifetime);
+        signal.throwIfAborted();
+        if (!result.busy)
+            return result;
+    }
+    throw new Error('页面仍在加载，请稍后重新读取快照，勿重复提交');
 }
 export function prepare(view, action, scope = '', signal = new AbortController().signal) {
     const origin = new URL(view.getURL()).origin;
@@ -199,9 +227,11 @@ export function prepare(view, action, scope = '', signal = new AbortController()
             valid.ref + ' ' + item.label + '\n' + new URL(view.getURL()).origin,
         run: async () => {
             signal.throwIfAborted();
-            if (references.get(view) !== items)
+            if (references.get(view) !== items || (valid.kind === 'type' && items.filled.has(valid.ref)))
                 throw new Error('快照已失效');
-            if (valid.kind !== 'type')
+            if (valid.kind === 'type')
+                items.filled.add(valid.ref);
+            else
                 references.delete(view);
             const args = JSON.stringify({ key: item.key, action: valid });
             if (await view.executeJavaScript('(' + page.toString() + ')(' + args + ')') !== true) {

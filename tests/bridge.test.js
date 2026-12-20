@@ -8,7 +8,7 @@ function setup() {
   let handle, dispose
   const tools = new Map()
   const rpc = { handle(channel, fn) {
-    assert.equal(channel, '/dsh-built-in-browser-020')
+    assert.equal(channel, '/dsh-built-in-browser-030')
     handle = fn
   } }
   apply({
@@ -59,8 +59,8 @@ test('all eleven tools register through the host', () => {
   dispose()
 })
 
-for (const [manual, name] of [[true, 'browser_snapshot'], [false, 'browser_snapshot'], [false, 'browser_screenshot'], [false, 'browser_wait']])
-test('packaged desktop client ' + name + ', manual=' + manual, async t => {
+for (const [manual, name, timeout = false] of [[true, 'browser_snapshot'], [false, 'browser_snapshot'], [false, 'browser_screenshot'], [false, 'browser_wait'], [false, 'browser_screenshot', true]])
+test('packaged desktop client ' + name + ', manual=' + manual + ', timeout=' + timeout, async t => {
   const { run, call, dispose } = setup()
   t.after(dispose)
   const { window } = new JSDOM(`
@@ -78,33 +78,43 @@ test('packaged desktop client ' + name + ', manual=' + manual, async t => {
     this.setAttribute('open', '')
   }
   const guest = window.document.querySelector('webview')
+  const guestSignals = []
+  const listen = guest.addEventListener.bind(guest)
+  guest.addEventListener = (name, callback, options) => {
+    if (options?.signal) guestSignals.push(options.signal)
+    listen(name, callback, options)
+  }
   guest.getURL = () => 'https://example.org'
   guest.executeJavaScript = async () => ({ items: [], text: 'private sample' })
   let client
   window.__ModuleLoader__ = { load({ factory }) { client = factory() } }
   window.eval(readFileSync('dist/client.js', 'utf8'))
   window.dshDesktop = { protocolVersion: 1, browser: {} }
+  const deadline = new window.AbortController()
+  if (timeout) window.AbortSignal.timeout = ms => ms === 29000 ? deadline.signal : new window.AbortController().signal
   let captures = 0
   guest.capturePage = () => { captures++ }
   const pending = run(name, { ms: 10000 })
   const connection = {
     state: { getSnapshot: () => 'connected' },
-    rpc: { call: (path, method, payload) => { assert.equal(path, '/dsh-built-in-browser-020'); return call(method, payload) } },
+    rpc: { call: (path, method, payload) => { assert.equal(path, '/dsh-built-in-browser-030'); return call(method, payload) } },
   }
   const list = {
     getSnapshot: () => ({ phase: 'ready', items: [] }),
     subscribe: () => () => {},
   }
+  let stopClient
   client.apply({
     get: name => name === 'connection' ? connection : { list, inject() {}, commandTarget: () => ({ sessionId: 's1' }) },
-    effect(init) { t.after(init()) },
+    effect(init) { stopClient = init(); t.after(stopClient) },
   })
   await new Promise(resolve => setImmediate(resolve))
   if (name === 'browser_screenshot') {
     assert.match(window.document.querySelector('dialog[open] textarea').value, /仅在本地/)
     assert.equal(window.document.querySelectorAll('dialog button').length, 2)
-    window.document.querySelector('dialog button').click()
-    await assert.rejects(pending, /用户取消/)
+    if (timeout) deadline.abort()
+    else window.document.querySelector('dialog button').click()
+    await assert.rejects(pending, timeout ? /请求超时/ : /用户取消/)
     assert.equal(captures, 0)
     return
   }
@@ -116,6 +126,10 @@ test('packaged desktop client ' + name + ', manual=' + manual, async t => {
   if (!manual) {
     assert.equal(window.document.querySelector('dialog'), null)
     assert.equal(await pending, 'private sample')
+    stopClient()
+    // jsdom's EventTarget is not a Node EventTarget. Verify via the registered signals.
+    for (const signal of guestSignals) assert.equal(signal.aborted, true)
+    assert.ok(guestSignals.length > 0)
     return
   }
   assert.equal(window.document.querySelector('dialog[open] textarea')?.value, 'private sample')

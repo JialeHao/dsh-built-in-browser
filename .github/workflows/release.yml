@@ -9,6 +9,10 @@ on:
         description: Existing version tag to build
         required: true
         type: string
+      publish_npm:
+        description: Publish this release to npm
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -58,7 +62,7 @@ jobs:
 
   npm:
     needs: release
-    if: github.event_name == 'push' && vars.NPM_TRUSTED_PUBLISHING == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_npm && vars.NPM_TRUSTED_PUBLISHING == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -71,7 +75,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag }}
         run: |
           file="dsh-built-in-browser-${TAG#v}.tgz"
           gh release download "$TAG" --pattern "$file"

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
-import { inspect, prepare, validate } from '../dist/actions.js'
+import { readReady, inspect, prepare, validate } from '../dist/actions.js'
 
 function page(t) {
   const { window } = new JSDOM(`
@@ -160,4 +160,47 @@ test('desktop sequence: fill, refresh snapshot, click latest search button and r
   assert.throws(() => click(second), /失效/)
   assert.equal(clicks, 1)
   assert.match((await inspect(view, 'desktop')).text, /搜索结果 DeepSeek/)
+})
+
+test('dynamic main content replaces loading and duplicate filling is refused', async t => {
+  const view = page(t)
+  view.addEventListener = () => {}
+  const main = view.document.createElement('main')
+  view.document.body.append(main)
+  main.textContent = 'Loading…'
+  const execute = view.executeJavaScript
+  let calls = 0
+  view.executeJavaScript = script => {
+    if (++calls === 2) {
+      const widget = view.document.createElement('span')
+      widget.setAttribute('aria-busy', 'true')
+      main.replaceChildren('Release notes', widget)
+    }
+    return execute(script)
+  }
+  const { signal } = new AbortController()
+  const snapshot = await readReady(view, '', signal, signal, () => true)
+  assert.equal(calls, 2)
+  assert.match(snapshot.text, /Release notes/)
+  snapshot.accept()
+  const fill = prepare(view, { kind: 'type', ref: snapshot.text.match(/e\d+/)[0], text: 'query' })
+  await fill.run()
+  await assert.rejects(fill.run(), /失效/)
+  assert.equal(calls, 3)
+})
+
+test('loading stops after two retries or cancellation', async () => {
+  let calls = 0
+  const view = { executeJavaScript: async () => {
+    calls++
+    return { busy: true, items: [], text: '' }
+  } }
+  const controller = new AbortController()
+  const read = () => readReady(view, '', controller.signal, controller.signal, () => true)
+  await assert.rejects(read(), /仍在加载/)
+  assert.equal(calls, 3)
+  const pending = read()
+  setTimeout(() => controller.abort(), 20)
+  await assert.rejects(pending, /abort/i)
+  assert.equal(calls, 4)
 })

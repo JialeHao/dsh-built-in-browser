@@ -217,7 +217,10 @@ function page(request) {
   const signature = JSON.stringify([hash, items]);
   if (!request) {
     scope[slot] = { nodes: controls, signature, id };
-    return { items, text };
+    const main = document.querySelector("main,[role=main]");
+    const content = main?.innerText?.trim();
+    const busy = document.readyState === "loading" || main?.matches("[aria-busy=true]") || /^(loading|加载中|正在加载)[.… ]*$/i.test(content || text.trim()) || !text.trim() && !items.length;
+    return { items, text: content || text, busy };
   }
   if (!previous || previous.signature !== signature || controls.some((node, i) => previous.nodes[i] !== node)) return false;
   const index = items.findIndex((item) => item.key === request.key);
@@ -263,10 +266,11 @@ async function inspect(view, scope = "", lifetime) {
     items.set(ref, item);
   }
   return {
+    busy: data.busy,
     text: (listing + data.text).slice(0, 8e3),
     accept() {
       if (lifetime?.aborted) return;
-      references.set(view, { scope, items });
+      references.set(view, { scope, items, filled: /* @__PURE__ */ new Set() });
       if (lifetime && !watched.has(view)) {
         watched.add(view);
         const clear = () => references.delete(view);
@@ -276,6 +280,28 @@ async function inspect(view, scope = "", lifetime) {
       }
     }
   };
+}
+async function readReady(view, scope, lifetime, signal, current) {
+  for (const delay of [0, 500, 1500]) {
+    signal.throwIfAborted();
+    if (delay) await new Promise((resolve, reject) => {
+      const abort = () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      };
+      const timer = setTimeout(() => {
+        signal.removeEventListener("abort", abort);
+        resolve();
+      }, delay);
+      signal.addEventListener("abort", abort, { once: true });
+    });
+    signal.throwIfAborted();
+    if (!current()) throw new Error("\u9875\u9762\u5DF2\u53D8\u5316");
+    const result = await inspect(view, scope, lifetime);
+    signal.throwIfAborted();
+    if (!result.busy) return result;
+  }
+  throw new Error("\u9875\u9762\u4ECD\u5728\u52A0\u8F7D\uFF0C\u8BF7\u7A0D\u540E\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167\uFF0C\u52FF\u91CD\u590D\u63D0\u4EA4");
 }
 function prepare(view, action, scope = "", signal = new AbortController().signal) {
   const origin = new URL(view.getURL()).origin;
@@ -343,8 +369,9 @@ function prepare(view, action, scope = "", signal = new AbortController().signal
     prompt: (valid.kind === "click" ? "\u70B9\u51FB " : valid.kind === "press" ? "\u6309\u4E0B " + valid.key + " \u4E8E " : "\u586B\u5199 " + JSON.stringify(valid.text) + " \u5230 ") + valid.ref + " " + item.label + "\n" + new URL(view.getURL()).origin,
     run: async () => {
       signal.throwIfAborted();
-      if (references.get(view) !== items) throw new Error("\u5FEB\u7167\u5DF2\u5931\u6548");
-      if (valid.kind !== "type") references.delete(view);
+      if (references.get(view) !== items || valid.kind === "type" && items.filled.has(valid.ref)) throw new Error("\u5FEB\u7167\u5DF2\u5931\u6548");
+      if (valid.kind === "type") items.filled.add(valid.ref);
+      else references.delete(view);
       const args = JSON.stringify({ key: item.key, action: valid });
       if (await view.executeJavaScript("(" + page.toString() + ")(" + args + ")") !== true) {
         references.delete(view);
@@ -493,7 +520,7 @@ function apply(ctx) {
     const lifetime = new AbortController();
     async function call(method, payload) {
       const result = await connection.rpc.call(
-        "/dsh-built-in-browser-020",
+        "/dsh-built-in-browser-030",
         method,
         payload,
         AbortSignal.any([lifetime.signal, AbortSignal.timeout(5e3)])
@@ -512,7 +539,8 @@ function apply(ctx) {
       const { id, action } = job;
       if (typeof id !== "string") return;
       const request = new AbortController();
-      const signal = AbortSignal.any([request.signal, lifetime.signal, AbortSignal.timeout(29e3)]);
+      const deadline = AbortSignal.timeout(29e3);
+      const signal = AbortSignal.any([request.signal, lifetime.signal, deadline]);
       const cancel = () => request.abort();
       const sessionKey = JSON.stringify([key, session]);
       const confirm = (content, isAction) => review(
@@ -584,7 +612,7 @@ function apply(ctx) {
         }
         let accept;
         const read = sidebarReader(document, async (target) => {
-          const result = await inspect(target, scope, lifetime.signal);
+          const result = await readReady(target, scope, lifetime.signal, signal, stillCurrent);
           accept = result.accept;
           return result.text;
         });
@@ -600,11 +628,18 @@ function apply(ctx) {
           text = approved;
         }
       } catch (error) {
-        if (!signal.aborted && action && error instanceof Error) {
+        if (!signal.aborted && !action && error instanceof Error) {
+          failed = true;
+          text = error.message === "\u9875\u9762\u4ECD\u5728\u52A0\u8F7D\uFF0C\u8BF7\u7A0D\u540E\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167\uFF0C\u52FF\u91CD\u590D\u63D0\u4EA4" ? error.message : "\u5FEB\u7167\u4E0D\u53EF\u7528\uFF0C\u8BF7\u786E\u8BA4\u5F53\u524D\u4F1A\u8BDD\u53F3\u4FA7\u680F\u53EA\u6709\u4E00\u4E2A\u5DF2\u52A0\u8F7D\u7684\u7F51\u9875";
+        } else if (!signal.aborted && action && error instanceof Error) {
           failed = true;
           text = error.message === "\u5FEB\u7167\u5DF2\u5931\u6548" ? "\u5F53\u524D\u5FEB\u7167\u6CA1\u6709\u6B64\u7F16\u53F7\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5E76\u4F7F\u7528\u65B0\u7F16\u53F7" : error.message === "\u5143\u7D20\u5DF2\u53D8\u5316\u6216\u4E0D\u53EF\u64CD\u4F5C" ? "\u7F51\u9875\u5185\u5BB9\u6216\u63A7\u4EF6\u5DF2\u53D8\u5316\uFF0C\u64CD\u4F5C\u672A\u6267\u884C\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167" : ["\u6CA1\u6709\u4E0A\u4E00\u9875", "\u6CA1\u6709\u4E0B\u4E00\u9875", "\u622A\u56FE\u4E3A\u7A7A"].includes(error.message) ? error.message : "\u64CD\u4F5C\u672A\u80FD\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u53F3\u4FA7\u680F\u548C\u5BBF\u4E3B\u7248\u672C\uFF0C\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167\u540E\u6838\u5B9E\u7ED3\u679C";
         }
       } finally {
+        if (deadline.aborted && signal.reason === deadline.reason) {
+          failed = true;
+          text = "\u5185\u7F6E\u6D4F\u89C8\u5668\u8BF7\u6C42\u8D85\u65F6\uFF0C\u8BF7\u5148\u6838\u5BF9\u9875\u9762\u72B6\u6001\uFF0C\u52FF\u91CD\u590D\u63D0\u4EA4";
+        }
         cancel();
         if (!lifetime.signal.aborted) await call("reply", { session, id, text, failed });
       }

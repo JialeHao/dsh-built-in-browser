@@ -72,7 +72,12 @@ function page(request?: { key: string; action: ElementAction }) {
   const signature = JSON.stringify([hash, items])
   if (!request) {
     scope[slot] = { nodes: controls, signature, id: id! }
-    return { items, text }
+    const main = document.querySelector<HTMLElement>('main,[role=main]')
+    const content = main?.innerText?.trim()
+    const busy = document.readyState === 'loading' || main?.matches('[aria-busy=true]') ||
+      /^(loading|加载中|正在加载)[.… ]*$/i.test(content || text.trim()) ||
+      (!text.trim() && !items.length)
+    return { items, text: content || text, busy }
   }
   if (!previous || previous.signature !== signature ||
       controls.some((node, i) => previous.nodes[i] !== node)) return false
@@ -105,13 +110,13 @@ function page(request?: { key: string; action: ElementAction }) {
 
 type Guest = ReturnType<typeof locate>['view']
 type Item = { key: string; label: string }
-const references = new WeakMap<Guest, { scope: string; items: Map<string, Item> }>()
+const references = new WeakMap<Guest, { scope: string; items: Map<string, Item>; filled: Set<string> }>()
 const watched = new WeakSet<Guest>()
 let sequence = 0
 
 export async function inspect(view: Guest, scope = '', lifetime?: AbortSignal) {
   references.delete(view)
-  const data = await view.executeJavaScript('(' + page.toString() + ')()') as { items: Item[]; text: string }
+  const data = await view.executeJavaScript('(' + page.toString() + ')()') as { items: Item[]; text: string; busy?: boolean }
   if (typeof data.text !== 'string' || !Array.isArray(data.items)) throw new Error('快照异常')
   const items = new Map<string, Item>()
   let listing = ''
@@ -124,10 +129,11 @@ export async function inspect(view: Guest, scope = '', lifetime?: AbortSignal) {
     items.set(ref, item)
   }
   return {
+    busy: data.busy,
     text: (listing + data.text).slice(0, 8000),
     accept() {
       if (lifetime?.aborted) return
-      references.set(view, { scope, items })
+      references.set(view, { scope, items, filled: new Set() })
       if (lifetime && !watched.has(view)) {
         watched.add(view)
         const clear = () => references.delete(view)
@@ -137,6 +143,27 @@ export async function inspect(view: Guest, scope = '', lifetime?: AbortSignal) {
       }
     },
   }
+}
+
+export async function readReady(view: Guest, scope: string, lifetime: AbortSignal,
+  signal: AbortSignal, current: () => boolean) {
+  for (const delay of [0, 500, 1500]) {
+    signal.throwIfAborted()
+    if (delay) await new Promise<void>((resolve, reject) => {
+      const abort = () => { clearTimeout(timer); reject(signal.reason) }
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', abort)
+        resolve()
+      }, delay)
+      signal.addEventListener('abort', abort, { once: true })
+    })
+    signal.throwIfAborted()
+    if (!current()) throw new Error('页面已变化')
+    const result = await inspect(view, scope, lifetime)
+    signal.throwIfAborted()
+    if (!result.busy) return result
+  }
+  throw new Error('页面仍在加载，请稍后重新读取快照，勿重复提交')
 }
 
 export function prepare(view: Guest, action: Action, scope = '', signal = new AbortController().signal) {
@@ -198,8 +225,9 @@ export function prepare(view: Guest, action: Action, scope = '', signal = new Ab
       valid.ref + ' ' + item.label + '\n' + new URL(view.getURL()).origin,
     run: async () => {
       signal.throwIfAborted()
-      if (references.get(view) !== items) throw new Error('快照已失效')
-      if (valid.kind !== 'type') references.delete(view)
+      if (references.get(view) !== items || (valid.kind === 'type' && items.filled.has(valid.ref))) throw new Error('快照已失效')
+      if (valid.kind === 'type') items.filled.add(valid.ref)
+      else references.delete(view)
       const args = JSON.stringify({ key: item.key, action: valid })
       if (await view.executeJavaScript('(' + page.toString() + ')(' + args + ')') !== true) {
         references.delete(view)

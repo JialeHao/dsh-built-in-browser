@@ -2,7 +2,7 @@ import { Preferences, needsReview } from './preferences.js'
 import { registerSettings } from './settings.js'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
-import { inspect, prepare, validate, type Action } from './actions.js'
+import { readReady, prepare, validate, type Action } from './actions.js'
 import { locate, sidebarReader } from './sidebar.js'
 
 export const inject = ['connection', 'workspaces', 'sidebarRight', 'slots']
@@ -119,7 +119,7 @@ export function apply(ctx: Context) {
   ctx.effect(() => {
     const lifetime = new AbortController()
     async function call(method: string, payload: object) {
-      const result = await connection.rpc.call('/dsh-built-in-browser-020', method, payload,
+      const result = await connection.rpc.call('/dsh-built-in-browser-030', method, payload,
         AbortSignal.any([lifetime.signal, AbortSignal.timeout(5000)]))
       if (!result.ok) throw new Error(result.error.message)
       return result.value
@@ -137,7 +137,8 @@ export function apply(ctx: Context) {
       const { id, action } = job
       if (typeof id !== 'string') return
       const request = new AbortController()
-      const signal = AbortSignal.any([request.signal, lifetime.signal, AbortSignal.timeout(29000)])
+      const deadline = AbortSignal.timeout(29000)
+      const signal = AbortSignal.any([request.signal, lifetime.signal, deadline])
       const cancel = () => request.abort()
       const sessionKey = JSON.stringify([key, session])
       const confirm = (content: string, isAction: boolean) =>
@@ -204,7 +205,7 @@ export function apply(ctx: Context) {
         }
         let accept: (() => void) | undefined
         const read = sidebarReader(document, async target => {
-          const result = await inspect(target, scope, lifetime.signal)
+          const result = await readReady(target, scope, lifetime.signal, signal, stillCurrent)
           accept = result.accept
           return result.text
         })
@@ -220,7 +221,11 @@ export function apply(ctx: Context) {
           text = approved
         }
       } catch (error) {
-        if (!signal.aborted && action && error instanceof Error) {
+        if (!signal.aborted && !action && error instanceof Error) {
+          failed = true
+          text = error.message === '页面仍在加载，请稍后重新读取快照，勿重复提交'
+            ? error.message : '快照不可用，请确认当前会话右侧栏只有一个已加载的网页'
+        } else if (!signal.aborted && action && error instanceof Error) {
           failed = true
           text = error.message === '快照已失效'
             ? '当前快照没有此编号，请重新读取并使用新编号'
@@ -230,6 +235,10 @@ export function apply(ctx: Context) {
               ? error.message : '操作未能确认，请检查右侧栏和宿主版本，重新读取快照后核实结果'
         }
       } finally {
+        if (deadline.aborted && signal.reason === deadline.reason) {
+          failed = true
+          text = '内置浏览器请求超时，请先核对页面状态，勿重复提交'
+        }
         cancel()
         if (!lifetime.signal.aborted) await call('reply', { session, id, text, failed })
       }
