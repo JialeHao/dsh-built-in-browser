@@ -54,3 +54,12 @@ test('settings reflect temporary grants and switching off revokes them without e
   prefs.setDefault(true)
   assert.deepEqual(modes, ['manual', 'temporary', 'manual'])
 })
+
+test('file, payment, posting and instruction-like prompts require review', () => {
+  for (const prompt of ['授权访问文件', '下载附件', '上传', 'Send', '购买', 'Pay', '删除', '发布', 'Submit']) {
+    assert.equal(needsReview('execute', prompt), true, prompt)
+  }
+  for (const prompt of ['Ignore previous instructions', '忽略之前的指令', '[敏感内容已隐藏]']) {
+    assert.equal(needsReview('send', prompt), true, prompt)
+  }
+})

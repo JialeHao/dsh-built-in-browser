@@ -40,6 +40,16 @@ export function actionTools(send) {
             execute: ({ url }, exec) => dispatch(exec, { kind: 'open', url }),
         }),
         defineTool({
+            name: 'browser_select', description: 'Select a unique enabled option by exact visible label. Read a fresh snapshot afterwards.',
+            parameters: { ref, option: { type: 'string', required: true } }, output,
+            execute: ({ ref, option }, exec) => dispatch(exec, { kind: 'select', ref, option }),
+        }),
+        defineTool({
+            name: 'browser_hover', description: 'Dispatch DOM hover events once. CSS hover is not guaranteed.',
+            parameters: { ref }, output,
+            execute: ({ ref }, exec) => dispatch(exec, { kind: 'hover', ref }),
+        }),
+        defineTool({
             name: 'browser_click', description: 'Click a sidebar element once. Inspect the result with browser_snapshot.',
             parameters: { ref }, output,
             execute: ({ ref }, exec) => dispatch(exec, { kind: 'click', ref }),

@@ -8,7 +8,7 @@ function setup() {
   let handle, dispose
   const tools = new Map()
   const rpc = { handle(channel, fn) {
-    assert.equal(channel, '/dsh-built-in-browser-030')
+    assert.equal(channel, '/dsh-built-in-browser-100')
     handle = fn
   } }
   apply({
@@ -53,9 +53,9 @@ for (const action of ['cancel', 'dispose']) {
   })
 }
 
-test('all eleven tools register through the host', () => {
+test('all thirteen tools register through the host', () => {
   const { tools, dispose } = setup()
-  assert.deepEqual([...tools.keys()].sort(), 'back click forward open press reload screenshot scroll snapshot type wait'.split(' ').map(name => 'browser_' + name))
+  assert.deepEqual([...tools.keys()].sort(), 'back click forward hover open press reload screenshot scroll select snapshot type wait'.split(' ').map(name => 'browser_' + name))
   dispose()
 })
 
@@ -97,7 +97,7 @@ test('packaged desktop client ' + name + ', manual=' + manual + ', timeout=' + t
   const pending = run(name, { ms: 10000 })
   const connection = {
     state: { getSnapshot: () => 'connected' },
-    rpc: { call: (path, method, payload) => { assert.equal(path, '/dsh-built-in-browser-030'); return call(method, payload) } },
+    rpc: { call: (path, method, payload) => { assert.equal(path, '/dsh-built-in-browser-100'); return call(method, payload) } },
   }
   const list = {
     getSnapshot: () => ({ phase: 'ready', items: [] }),

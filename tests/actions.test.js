@@ -6,8 +6,8 @@ import { readReady, inspect, prepare, validate } from '../dist/actions.js'
 function page(t) {
   const { window } = new JSDOM(`
     <input type="search" placeholder="Search">
-    <input type="password">
-    <input autocomplete="one-time-code">
+    <input hidden type="password">
+    <input hidden autocomplete="one-time-code">
     <input type="file">
     <button disabled>Disabled</button>
     <button id="submit">Search</button>
@@ -203,4 +203,69 @@ test('loading stops after two retries or cancellation', async () => {
   setTimeout(() => controller.abort(), 20)
   await assert.rejects(pending, /abort/i)
   assert.equal(calls, 4)
+})
+
+test('login and CAPTCHA block reading, recovery requires fresh references', async t => {
+  const view = page(t)
+  const before = await inspect(view)
+  before.accept()
+  for (const field of view.document.querySelectorAll('[hidden]')) {
+    field.hidden = false
+    await assert.rejects(inspect(view), /手动完成/)
+    field.hidden = true
+  }
+  assert.throws(() => prepare(view, { kind: 'click', ref: reference(before, 'button') }))
+  assert.match((await inspect(view)).text, /Search/)
+})
+
+test('select, checkbox and hover have observable effects and consume references', async t => {
+  const view = page(t)
+  const { body } = view.document
+  body.innerHTML = '<select><option>A</option><option>B</option><option disabled>C</option></select><input type="checkbox"><button>Help</button>'
+  const act = async (tag, kind, option) => {
+    const snapshot = await inspect(view)
+    snapshot.accept()
+    const op = prepare(view, { kind, option, ref: reference(snapshot, tag) })
+    await op.run()
+    await assert.rejects(op.run())
+  }
+  await assert.rejects(act('select', 'select', 'C'))
+  await act('select', 'select', 'B')
+  assert.match((await inspect(view)).text, /✓B/)
+  await act('input', 'click')
+  assert.match((await inspect(view)).text, /已选/)
+  body.lastChild.onmouseenter = () => body.append('提示')
+  await act('button', 'hover')
+  assert.match((await inspect(view)).text, /提示/)
+})
+
+test('secrets removed from text and control labels, credentials rejected in navigation', async t => {
+  const view = page(t)
+  view.document.body.innerHTML = '<button>token=exampleSecret</button>\nCookie: sid=exampleSecret'
+  const snapshot = await inspect(view)
+  assert.doesNotMatch(snapshot.text, /exampleSecret/)
+  assert.match(snapshot.text, /已隐藏/)
+  assert.throws(() => validate({ kind: 'open', url: 'https://example.org/?access_token=exampleSecret' }))
+})
+
+test('file, nested frame, closed shadow and dialog boundaries, visible table text', async t => {
+  const view = page(t)
+  const { body } = view.document
+  body.innerHTML = '<input type=file><iframe></iframe><div></div><table><tr><td>单元格</td></tr></table><dialog open><button>关闭</button></dialog>'
+  body.querySelector('iframe').contentDocument.body.innerHTML = '<button>内部</button>'
+  body.querySelector('div').attachShadow({ mode: 'closed' }).innerHTML = '<button>隐藏</button>'
+  const snap = await inspect(view)
+  assert.match(snap.text, /单元格/)
+  assert.match(snap.text, /button 关闭/)
+  assert.doesNotMatch(snap.text, /内部|隐藏|\] input/)
+})
+
+test('100 controls maximum and previous workspace cannot reuse a reference', async t => {
+  const view = page(t)
+  view.document.body.innerHTML = '<button>普通</button>'.repeat(500)
+  const snapshot = await inspect(view, 'C:\\work\\A')
+  assert.equal(snapshot.text.match(/\[e\d+\]/g).length, 100)
+  snapshot.accept()
+  const action = { kind: 'click', ref: reference(snapshot, 'button') }
+  for (const scope of ['C:\\work\\B', '/Users/test/A']) assert.throws(() => prepare(view, action, scope))
 })

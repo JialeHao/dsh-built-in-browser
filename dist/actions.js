@@ -1,3 +1,4 @@
+import { redact } from './preferences.js';
 export function validate(action) {
     switch (action.kind) {
         case 'back':
@@ -19,28 +20,37 @@ export function validate(action) {
     if (action.kind === 'open') {
         const url = new URL(action.url);
         if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
-            url.href.length > 4096)
+            redact(url.href) !== url.href || url.href.length > 4096)
             throw new Error('只允许无凭据的 HTTP(S) 网址');
         return { kind: 'open', url: url.href };
     }
-    if (!('ref' in action) || !['click', 'type', 'press'].includes(action.kind) || typeof action.ref !== 'string' || !/^e[1-9]\d{0,14}$/.test(action.ref)) {
+    if (!('ref' in action) || !['click', 'type', 'press', 'select', 'hover'].includes(action.kind) || typeof action.ref !== 'string' || !/^e[1-9]\d{0,14}$/.test(action.ref)) {
         throw new Error('请使用最新快照中的元素编号');
     }
-    if (action.kind === 'type' && (typeof action.text !== 'string' || action.text.length > 1000)) {
-        throw new Error('输入内容过长');
+    if (action.kind === 'select' && (typeof action.option !== 'string' || !action.option.trim() || action.option.length > 100))
+        throw new Error('请指定唯一的下拉选项文字');
+    if (action.kind === 'type' && (typeof action.text !== 'string' || redact(action.text) !== action.text || action.text.length > 1000)) {
+        throw new Error('请只填写不超过 1000 字符的非敏感内容');
     }
     return action;
 }
 // Runs inside the guest. Keep this function self-contained and pass data as JSON.
 function page(request) {
-    const selector = 'a[href],button,input,textarea,[role="button"]';
+    const visible = (el) => !el.closest('[hidden],[inert]') &&
+        el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    const challenge = [...document.querySelectorAll('input[type=password],input[autocomplete~=one-time-code],iframe[src*="captcha" i],input[name*="captcha" i],[data-sitekey]')].some(visible);
+    if (challenge)
+        return { blocked: true };
+    const selector = 'a[href],button,input,select,textarea,[role="button"]';
     const controls = [...document.querySelectorAll(selector)].filter(element => {
         if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ||
             element.closest('[inert],[hidden],[aria-disabled=true]') || element.matches(':disabled'))
             return false;
-        if (element instanceof HTMLInputElement && !['text', 'search', 'button', 'submit'].includes(element.type))
+        if (element instanceof HTMLInputElement && !['text', 'search', 'button', 'submit', 'checkbox', 'radio'].includes(element.type))
             return false;
         if (element instanceof HTMLAnchorElement && !/^https?:$/.test(element.protocol))
+            return false;
+        if (element instanceof HTMLSelectElement && element.multiple)
             return false;
         return !element.matches('[autocomplete*="password"],[autocomplete="one-time-code"],[autocomplete^="cc-"]');
     }).slice(0, 100);
@@ -53,7 +63,10 @@ function page(request) {
     const items = controls.map((element, index) => {
         const label = element.getAttribute('aria-label') || element.getAttribute('placeholder') ||
             element.innerText || (element.matches('input[type=submit],input[type=button]') ? element.getAttribute('value') : '') || element.id;
-        const name = (label || '').replace(/\s+/g, ' ').slice(0, 100);
+        const state = element instanceof HTMLSelectElement
+            ? ' 选项 ' + [...element.options].slice(0, 30).map(o => (o.selected ? '✓' : '') + (o.matches(':disabled') ? '禁用 ' : '') + o.label).join(' / ')
+            : element.matches('input[type=checkbox],input[type=radio]') ? (element.checked ? ' 已选' : ' 未选') : '';
+        const name = ((element instanceof HTMLSelectElement ? element.getAttribute('aria-label') || element.id : label || '') + state).replace(/\s+/g, ' ').slice(0, 500);
         const key = JSON.stringify([id, performance.timeOrigin, location.href, index, element.tagName,
             element.id, element.getAttribute('type'), element.getAttribute('href'), name]);
         return { key, label: element.tagName.toLowerCase() + ' ' + name };
@@ -71,15 +84,35 @@ function page(request) {
         const busy = document.readyState === 'loading' || main?.matches('[aria-busy=true]') ||
             /^(loading|加载中|正在加载)[.… ]*$/i.test(content || text.trim()) ||
             (!text.trim() && !items.length);
-        return { items, text: content || text, busy };
+        return { items: items.map((item, index) => ({ label: item.label, key: id + ':' + index })),
+            text: (content || text).slice(0, 8000), busy };
     }
     if (!previous || previous.signature !== signature ||
         controls.some((node, i) => previous.nodes[i] !== node))
         return false;
-    const index = items.findIndex(item => item.key === request.key);
+    const index = items.findIndex((_, i) => id + ':' + i === request.key);
     const element = controls[index];
     if (!element)
         return false;
+    if (request.action.kind === 'hover') {
+        delete scope[slot];
+        for (const type of ['mouseover', 'mouseenter'])
+            element.dispatchEvent(new MouseEvent(type, { bubbles: type === 'mouseover' }));
+        return true;
+    }
+    if (request.action.kind === 'select') {
+        if (!(element instanceof HTMLSelectElement))
+            return false;
+        const option = request.action.option;
+        const matches = [...element.options].filter(o => o.label === option);
+        if (matches.length !== 1 || matches[0].matches(':disabled') || matches[0].index >= 30)
+            return false;
+        delete scope[slot];
+        element.selectedIndex = matches[0].index;
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+    }
     if (request.action.kind === 'click') {
         delete scope[slot];
         element.click();
@@ -105,12 +138,17 @@ function page(request) {
     element.dispatchEvent(new Event('change', { bubbles: true }));
     return true;
 }
+export function invalidate(view) {
+    references.delete(view);
+}
 const references = new WeakMap();
 const watched = new WeakSet();
 let sequence = 0;
 export async function inspect(view, scope = '', lifetime) {
     references.delete(view);
     const data = await view.executeJavaScript('(' + page.toString() + ')()');
+    if (data.blocked)
+        throw new Error('请在右侧栏手动完成登录或验证，再重新读取快照');
     if (typeof data.text !== 'string' || !Array.isArray(data.items))
         throw new Error('快照异常');
     const items = new Map();
@@ -123,11 +161,11 @@ export async function inspect(view, scope = '', lifetime) {
         if (listing.length + line.length > 4500)
             break;
         listing += line;
-        items.set(ref, item);
+        items.set(ref, { key: item.key, label: redact(item.label) });
     }
     return {
         busy: data.busy,
-        text: (listing + data.text).slice(0, 8000),
+        text: redact(listing + data.text.slice(0, 8000)).slice(0, 8000),
         accept() {
             if (lifetime?.aborted)
                 return;
@@ -135,6 +173,7 @@ export async function inspect(view, scope = '', lifetime) {
             if (lifetime && !watched.has(view)) {
                 watched.add(view);
                 const clear = () => references.delete(view);
+                lifetime.addEventListener('abort', clear, { once: true });
                 for (const event of ['did-start-navigation', 'did-navigate-in-page', 'destroyed', 'render-process-gone']) {
                     view.addEventListener(event, clear, { signal: lifetime });
                 }
@@ -223,7 +262,8 @@ export function prepare(view, action, scope = '', signal = new AbortController()
     if (!item)
         throw new Error('快照已失效');
     return {
-        prompt: (valid.kind === 'click' ? '点击 ' : valid.kind === 'press' ? '按下 ' + valid.key + ' 于 ' : '填写 ' + JSON.stringify(valid.text) + ' 到 ') +
+        prompt: (valid.kind === 'select' ? '选择 ' + JSON.stringify(valid.option) + ' 于 ' :
+            valid.kind === 'hover' ? '悬停 ' : valid.kind === 'click' ? '点击 ' : valid.kind === 'press' ? '按下 ' + valid.key + ' 于 ' : '填写 ' + JSON.stringify(valid.text) + ' 到 ') +
             valid.ref + ' ' + item.label + '\n' + new URL(view.getURL()).origin,
         run: async () => {
             signal.throwIfAborted();

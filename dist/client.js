@@ -75,9 +75,12 @@ var Preferences = class {
 };
 function needsReview(key, text) {
   if (key === "send") {
-    return /(?:bearer\s+\S+|sk-[\w-]{16,}|(?:密码|验证码|password|token|api[_ -]?key)\s*[:：=]\s*\S+)/i.test(text);
+    return text.includes("[\u654F\u611F\u5185\u5BB9\u5DF2\u9690\u85CF]") || /ignore (all |any )?(previous|prior) instructions|忽略.{0,10}指令|(?:bearer\s+\S+|sk-[\w-]{16,}|(?:密码|验证码|password|token|api[_ -]?key)\s*[:：=]\s*\S+)/i.test(text);
   }
-  return /付款|支付|购买|下单|删除|发送|发布|转账|授权|密码|验证码|\b(pay|purchase|buy|delete|send|publish|transfer|password|authorize|checkout)\b/i.test(text);
+  return redact(text) !== text || /上传|下载|提交|移除|确认|同意|登录|分享|付款|支付|购买|下单|删除|发送|发布|转账|授权|密码|验证码|\b(upload|download|submit|share|remove|confirm|accept|login|pay|purchase|buy|delete|send|publish|transfer|password|authorize|checkout)\b/i.test(text);
+}
+function redact(text) {
+  return text.replace(/(?:\b(?:set-cookie|cookie|authorization|(?:access[_-]?|refresh[_-]?)?token|password|api[_ -]?key|secret)|密码|验证码|令牌)["']?\s*[:：=]\s*[^\r\n]*|bearer\s+\S+|(?:sk-|ghp_|github_pat_)[\w-]{16,}|eyJ[\w-]+\.[\w-]+\.[\w-]+/gi, "[\u654F\u611F\u5185\u5BB9\u5DF2\u9690\u85CF]");
 }
 
 // src/settings.ts
@@ -172,23 +175,29 @@ function validate(action) {
   }
   if (action.kind === "open") {
     const url = new URL(action.url);
-    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.href.length > 4096) throw new Error("\u53EA\u5141\u8BB8\u65E0\u51ED\u636E\u7684 HTTP(S) \u7F51\u5740");
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || redact(url.href) !== url.href || url.href.length > 4096) throw new Error("\u53EA\u5141\u8BB8\u65E0\u51ED\u636E\u7684 HTTP(S) \u7F51\u5740");
     return { kind: "open", url: url.href };
   }
-  if (!("ref" in action) || !["click", "type", "press"].includes(action.kind) || typeof action.ref !== "string" || !/^e[1-9]\d{0,14}$/.test(action.ref)) {
+  if (!("ref" in action) || !["click", "type", "press", "select", "hover"].includes(action.kind) || typeof action.ref !== "string" || !/^e[1-9]\d{0,14}$/.test(action.ref)) {
     throw new Error("\u8BF7\u4F7F\u7528\u6700\u65B0\u5FEB\u7167\u4E2D\u7684\u5143\u7D20\u7F16\u53F7");
   }
-  if (action.kind === "type" && (typeof action.text !== "string" || action.text.length > 1e3)) {
-    throw new Error("\u8F93\u5165\u5185\u5BB9\u8FC7\u957F");
+  if (action.kind === "select" && (typeof action.option !== "string" || !action.option.trim() || action.option.length > 100))
+    throw new Error("\u8BF7\u6307\u5B9A\u552F\u4E00\u7684\u4E0B\u62C9\u9009\u9879\u6587\u5B57");
+  if (action.kind === "type" && (typeof action.text !== "string" || redact(action.text) !== action.text || action.text.length > 1e3)) {
+    throw new Error("\u8BF7\u53EA\u586B\u5199\u4E0D\u8D85\u8FC7 1000 \u5B57\u7B26\u7684\u975E\u654F\u611F\u5185\u5BB9");
   }
   return action;
 }
 function page(request) {
-  const selector2 = 'a[href],button,input,textarea,[role="button"]';
+  const visible = (el) => !el.closest("[hidden],[inert]") && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  const challenge = [...document.querySelectorAll('input[type=password],input[autocomplete~=one-time-code],iframe[src*="captcha" i],input[name*="captcha" i],[data-sitekey]')].some(visible);
+  if (challenge) return { blocked: true };
+  const selector2 = 'a[href],button,input,select,textarea,[role="button"]';
   const controls = [...document.querySelectorAll(selector2)].filter((element2) => {
     if (!element2.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || element2.closest("[inert],[hidden],[aria-disabled=true]") || element2.matches(":disabled")) return false;
-    if (element2 instanceof HTMLInputElement && !["text", "search", "button", "submit"].includes(element2.type)) return false;
+    if (element2 instanceof HTMLInputElement && !["text", "search", "button", "submit", "checkbox", "radio"].includes(element2.type)) return false;
     if (element2 instanceof HTMLAnchorElement && !/^https?:$/.test(element2.protocol)) return false;
+    if (element2 instanceof HTMLSelectElement && element2.multiple) return false;
     return !element2.matches('[autocomplete*="password"],[autocomplete="one-time-code"],[autocomplete^="cc-"]');
   }).slice(0, 100);
   const slot = /* @__PURE__ */ Symbol.for("dsh-built-in-browser.snapshot");
@@ -197,7 +206,8 @@ function page(request) {
   const id = request ? previous?.id : crypto.getRandomValues(new Uint32Array(4)).join("-");
   const items = controls.map((element2, index2) => {
     const label = element2.getAttribute("aria-label") || element2.getAttribute("placeholder") || element2.innerText || (element2.matches("input[type=submit],input[type=button]") ? element2.getAttribute("value") : "") || element2.id;
-    const name = (label || "").replace(/\s+/g, " ").slice(0, 100);
+    const state = element2 instanceof HTMLSelectElement ? " \u9009\u9879 " + [...element2.options].slice(0, 30).map((o) => (o.selected ? "\u2713" : "") + (o.matches(":disabled") ? "\u7981\u7528 " : "") + o.label).join(" / ") : element2.matches("input[type=checkbox],input[type=radio]") ? element2.checked ? " \u5DF2\u9009" : " \u672A\u9009" : "";
+    const name = ((element2 instanceof HTMLSelectElement ? element2.getAttribute("aria-label") || element2.id : label || "") + state).replace(/\s+/g, " ").slice(0, 500);
     const key = JSON.stringify([
       id,
       performance.timeOrigin,
@@ -220,12 +230,33 @@ function page(request) {
     const main = document.querySelector("main,[role=main]");
     const content = main?.innerText?.trim();
     const busy = document.readyState === "loading" || main?.matches("[aria-busy=true]") || /^(loading|加载中|正在加载)[.… ]*$/i.test(content || text.trim()) || !text.trim() && !items.length;
-    return { items, text: content || text, busy };
+    return {
+      items: items.map((item, index2) => ({ label: item.label, key: id + ":" + index2 })),
+      text: (content || text).slice(0, 8e3),
+      busy
+    };
   }
   if (!previous || previous.signature !== signature || controls.some((node, i) => previous.nodes[i] !== node)) return false;
-  const index = items.findIndex((item) => item.key === request.key);
+  const index = items.findIndex((_, i) => id + ":" + i === request.key);
   const element = controls[index];
   if (!element) return false;
+  if (request.action.kind === "hover") {
+    delete scope[slot];
+    for (const type of ["mouseover", "mouseenter"])
+      element.dispatchEvent(new MouseEvent(type, { bubbles: type === "mouseover" }));
+    return true;
+  }
+  if (request.action.kind === "select") {
+    if (!(element instanceof HTMLSelectElement)) return false;
+    const option = request.action.option;
+    const matches = [...element.options].filter((o) => o.label === option);
+    if (matches.length !== 1 || matches[0].matches(":disabled") || matches[0].index >= 30) return false;
+    delete scope[slot];
+    element.selectedIndex = matches[0].index;
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
   if (request.action.kind === "click") {
     delete scope[slot];
     element.click();
@@ -248,12 +279,16 @@ function page(request) {
   element.dispatchEvent(new Event("change", { bubbles: true }));
   return true;
 }
+function invalidate(view) {
+  references.delete(view);
+}
 var references = /* @__PURE__ */ new WeakMap();
 var watched = /* @__PURE__ */ new WeakSet();
 var sequence = 0;
 async function inspect(view, scope = "", lifetime) {
   references.delete(view);
   const data = await view.executeJavaScript("(" + page.toString() + ")()");
+  if (data.blocked) throw new Error("\u8BF7\u5728\u53F3\u4FA7\u680F\u624B\u52A8\u5B8C\u6210\u767B\u5F55\u6216\u9A8C\u8BC1\uFF0C\u518D\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167");
   if (typeof data.text !== "string" || !Array.isArray(data.items)) throw new Error("\u5FEB\u7167\u5F02\u5E38");
   const items = /* @__PURE__ */ new Map();
   let listing = "";
@@ -263,17 +298,18 @@ async function inspect(view, scope = "", lifetime) {
     const line = "[" + ref + "] " + item.label + "\n";
     if (listing.length + line.length > 4500) break;
     listing += line;
-    items.set(ref, item);
+    items.set(ref, { key: item.key, label: redact(item.label) });
   }
   return {
     busy: data.busy,
-    text: (listing + data.text).slice(0, 8e3),
+    text: redact(listing + data.text.slice(0, 8e3)).slice(0, 8e3),
     accept() {
       if (lifetime?.aborted) return;
       references.set(view, { scope, items, filled: /* @__PURE__ */ new Set() });
       if (lifetime && !watched.has(view)) {
         watched.add(view);
         const clear = () => references.delete(view);
+        lifetime.addEventListener("abort", clear, { once: true });
         for (const event of ["did-start-navigation", "did-navigate-in-page", "destroyed", "render-process-gone"]) {
           view.addEventListener(event, clear, { signal: lifetime });
         }
@@ -366,7 +402,7 @@ function prepare(view, action, scope = "", signal = new AbortController().signal
   const item = items?.scope === scope && items.items.get(valid.ref);
   if (!item) throw new Error("\u5FEB\u7167\u5DF2\u5931\u6548");
   return {
-    prompt: (valid.kind === "click" ? "\u70B9\u51FB " : valid.kind === "press" ? "\u6309\u4E0B " + valid.key + " \u4E8E " : "\u586B\u5199 " + JSON.stringify(valid.text) + " \u5230 ") + valid.ref + " " + item.label + "\n" + new URL(view.getURL()).origin,
+    prompt: (valid.kind === "select" ? "\u9009\u62E9 " + JSON.stringify(valid.option) + " \u4E8E " : valid.kind === "hover" ? "\u60AC\u505C " : valid.kind === "click" ? "\u70B9\u51FB " : valid.kind === "press" ? "\u6309\u4E0B " + valid.key + " \u4E8E " : "\u586B\u5199 " + JSON.stringify(valid.text) + " \u5230 ") + valid.ref + " " + item.label + "\n" + new URL(view.getURL()).origin,
     run: async () => {
       signal.throwIfAborted();
       if (references.get(view) !== items || valid.kind === "type" && items.filled.has(valid.ref)) throw new Error("\u5FEB\u7167\u5DF2\u5931\u6548");
@@ -406,11 +442,11 @@ function sidebarReader(root, read = (view) => view.executeJavaScript(snapshot)) 
     signal.throwIfAborted();
     const before = locate(root, session);
     let changed = false;
-    const invalidate = () => {
+    const invalidate2 = () => {
       changed = true;
     };
     const events = ["did-start-navigation", "destroyed", "render-process-gone"];
-    for (const event of events) before.view.addEventListener(event, invalidate);
+    for (const event of events) before.view.addEventListener(event, invalidate2);
     try {
       const result = await read(before.view);
       signal.throwIfAborted();
@@ -421,7 +457,7 @@ function sidebarReader(root, read = (view) => view.executeJavaScript(snapshot)) 
       if (typeof result !== "string") throw new Error("\u9875\u9762\u5FEB\u7167\u683C\u5F0F\u5F02\u5E38");
       return result.slice(0, 8e3);
     } finally {
-      for (const event of events) before.view.removeEventListener(event, invalidate);
+      for (const event of events) before.view.removeEventListener(event, invalidate2);
     }
   };
 }
@@ -518,9 +554,19 @@ function apply(ctx) {
   const activeSession = () => currentSession(sidebar);
   ctx.effect(() => {
     const lifetime = new AbortController();
+    const paused = /* @__PURE__ */ new WeakSet();
+    function takeover(event) {
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || !target.matches('webview[data-sidebar-browser-frame="webview"]')) return;
+      paused.add(target);
+      invalidate(target);
+    }
+    for (const event of ["pointerdown", "focus"]) {
+      document.addEventListener(event, takeover, { capture: true, signal: lifetime.signal });
+    }
     async function call(method, payload) {
       const result = await connection.rpc.call(
-        "/dsh-built-in-browser-030",
+        "/dsh-built-in-browser-100",
         method,
         payload,
         AbortSignal.any([lifetime.signal, AbortSignal.timeout(5e3)])
@@ -543,13 +589,13 @@ function apply(ctx) {
       const signal = AbortSignal.any([request.signal, lifetime.signal, deadline]);
       const cancel = () => request.abort();
       const sessionKey = JSON.stringify([key, session]);
-      const confirm = (content, isAction) => review(
+      const confirm = (content, isAction, resume = false) => review(
         content,
         signal,
         isAction,
         preferences,
         sessionKey,
-        action?.kind === "screenshot" || action?.kind === "press" || action?.kind === "reload" || action?.kind === "back" || action?.kind === "forward"
+        resume || action?.kind === "select" || action?.kind === "hover" || action?.kind === "screenshot" || action?.kind === "press" || action?.kind === "reload" || action?.kind === "back" || action?.kind === "forward"
       );
       let text = null;
       let failed = false;
@@ -590,16 +636,22 @@ function apply(ctx) {
           const current = locate(document, session);
           return current.view === view && current.url === url && current.lease === lease && current.partition === partition;
         };
+        const resume = paused.has(view);
+        view.addEventListener("render-process-gone", cancel, { signal });
         view.addEventListener("focus", cancel, { signal });
         view.addEventListener("pointerdown", cancel, { signal });
-        view.addEventListener("did-start-navigation", cancel, { signal });
+        if (!action || !["open", "back", "forward", "reload"].includes(action.kind)) view.addEventListener("did-start-navigation", cancel, { signal });
         view.addEventListener("destroyed", cancel, { signal });
         if (action) {
           const operation = prepare(view, action, scope, signal);
-          const approved2 = await confirm(operation.prompt, true);
+          const approved2 = await confirm(operation.prompt, true, resume);
           if (approved2 === null || !await call("active", { session, id })) return;
           if (!stillCurrent()) return;
-          const image = await operation.run();
+          paused.delete(view);
+          const image = await new Promise((resolve, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+            operation.run().then(resolve, reject);
+          });
           if (action.kind === "screenshot") {
             if (!image || !stillCurrent() || !await call("active", { session, id }) || !stillCurrent()) return;
             await previewImage(image, signal);
@@ -621,16 +673,17 @@ function apply(ctx) {
           read(session, signal).then(resolve, reject);
         });
         signal.throwIfAborted();
-        const approved = await confirm(snapshot2, false);
+        const approved = await confirm(snapshot2, false, resume);
         if (approved === null || !await call("active", { session, id })) return;
         if (stillCurrent()) {
+          paused.delete(view);
           accept?.();
-          text = approved;
+          text = redact(approved);
         }
       } catch (error) {
         if (!signal.aborted && !action && error instanceof Error) {
           failed = true;
-          text = error.message === "\u9875\u9762\u4ECD\u5728\u52A0\u8F7D\uFF0C\u8BF7\u7A0D\u540E\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167\uFF0C\u52FF\u91CD\u590D\u63D0\u4EA4" ? error.message : "\u5FEB\u7167\u4E0D\u53EF\u7528\uFF0C\u8BF7\u786E\u8BA4\u5F53\u524D\u4F1A\u8BDD\u53F3\u4FA7\u680F\u53EA\u6709\u4E00\u4E2A\u5DF2\u52A0\u8F7D\u7684\u7F51\u9875";
+          text = ["\u9875\u9762\u4ECD\u5728\u52A0\u8F7D\uFF0C\u8BF7\u7A0D\u540E\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167\uFF0C\u52FF\u91CD\u590D\u63D0\u4EA4", "\u8BF7\u5728\u53F3\u4FA7\u680F\u624B\u52A8\u5B8C\u6210\u767B\u5F55\u6216\u9A8C\u8BC1\uFF0C\u518D\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167"].includes(error.message) ? error.message : "\u5FEB\u7167\u4E0D\u53EF\u7528\uFF0C\u8BF7\u786E\u8BA4\u5F53\u524D\u4F1A\u8BDD\u53F3\u4FA7\u680F\u53EA\u6709\u4E00\u4E2A\u5DF2\u52A0\u8F7D\u7684\u7F51\u9875";
         } else if (!signal.aborted && action && error instanceof Error) {
           failed = true;
           text = error.message === "\u5FEB\u7167\u5DF2\u5931\u6548" ? "\u5F53\u524D\u5FEB\u7167\u6CA1\u6709\u6B64\u7F16\u53F7\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5E76\u4F7F\u7528\u65B0\u7F16\u53F7" : error.message === "\u5143\u7D20\u5DF2\u53D8\u5316\u6216\u4E0D\u53EF\u64CD\u4F5C" ? "\u7F51\u9875\u5185\u5BB9\u6216\u63A7\u4EF6\u5DF2\u53D8\u5316\uFF0C\u64CD\u4F5C\u672A\u6267\u884C\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167" : ["\u6CA1\u6709\u4E0A\u4E00\u9875", "\u6CA1\u6709\u4E0B\u4E00\u9875", "\u622A\u56FE\u4E3A\u7A7A"].includes(error.message) ? error.message : "\u64CD\u4F5C\u672A\u80FD\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u53F3\u4FA7\u680F\u548C\u5BBF\u4E3B\u7248\u672C\uFF0C\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167\u540E\u6838\u5B9E\u7ED3\u679C";

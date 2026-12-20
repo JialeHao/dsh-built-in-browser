@@ -1,8 +1,8 @@
-import { Preferences, needsReview } from './preferences.js'
+import { Preferences, needsReview, redact } from './preferences.js'
 import { registerSettings } from './settings.js'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
-import { readReady, prepare, validate, type Action } from './actions.js'
+import { invalidate, readReady, prepare, validate, type Action } from './actions.js'
 import { locate, sidebarReader } from './sidebar.js'
 
 export const inject = ['connection', 'workspaces', 'sidebarRight', 'slots']
@@ -118,8 +118,18 @@ export function apply(ctx: Context) {
 
   ctx.effect(() => {
     const lifetime = new AbortController()
+    const paused = new WeakSet<Element>()
+    function takeover(event: Event) {
+      const target = event.target
+      if (!(target instanceof HTMLElement) || !target.matches('webview[data-sidebar-browser-frame="webview"]')) return
+      paused.add(target)
+      invalidate(target as ReturnType<typeof locate>['view'])
+    }
+    for (const event of ['pointerdown', 'focus']) {
+      document.addEventListener(event, takeover, { capture: true, signal: lifetime.signal })
+    }
     async function call(method: string, payload: object) {
-      const result = await connection.rpc.call('/dsh-built-in-browser-030', method, payload,
+      const result = await connection.rpc.call('/dsh-built-in-browser-100', method, payload,
         AbortSignal.any([lifetime.signal, AbortSignal.timeout(5000)]))
       if (!result.ok) throw new Error(result.error.message)
       return result.value
@@ -141,9 +151,9 @@ export function apply(ctx: Context) {
       const signal = AbortSignal.any([request.signal, lifetime.signal, deadline])
       const cancel = () => request.abort()
       const sessionKey = JSON.stringify([key, session])
-      const confirm = (content: string, isAction: boolean) =>
+      const confirm = (content: string, isAction: boolean, resume = false) =>
         review(content, signal, isAction, preferences, sessionKey,
-          action?.kind === 'screenshot' || action?.kind === 'press' || action?.kind === 'reload' ||
+          resume || action?.kind === 'select' || action?.kind === 'hover' || action?.kind === 'screenshot' || action?.kind === 'press' || action?.kind === 'reload' ||
           action?.kind === 'back' || action?.kind === 'forward')
       let text: string | null = null
       let failed = false
@@ -183,16 +193,22 @@ export function apply(ctx: Context) {
           const current = locate(document, session)
           return current.view === view && current.url === url && current.lease === lease && current.partition === partition
         }
+        const resume = paused.has(view)
+        view.addEventListener('render-process-gone', cancel, { signal })
         view.addEventListener('focus', cancel, { signal })
         view.addEventListener('pointerdown', cancel, { signal })
-        view.addEventListener('did-start-navigation', cancel, { signal })
+        if (!action || !['open', 'back', 'forward', 'reload'].includes(action.kind)) view.addEventListener('did-start-navigation', cancel, { signal })
         view.addEventListener('destroyed', cancel, { signal })
         if (action) {
           const operation = prepare(view, action, scope, signal)
-          const approved = await confirm(operation.prompt, true)
+          const approved = await confirm(operation.prompt, true, resume)
           if (approved === null || !await call('active', { session, id })) return
           if (!stillCurrent()) return
-          const image = await operation.run()
+          paused.delete(view)
+          const image = await new Promise<string | void>((resolve, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+            operation.run().then(resolve, reject)
+          })
           if (action.kind === 'screenshot') {
             if (!image || !stillCurrent() || !await call('active', { session, id }) || !stillCurrent()) return
             await previewImage(image, signal)
@@ -214,16 +230,17 @@ export function apply(ctx: Context) {
           read(session, signal).then(resolve, reject)
         })
         signal.throwIfAborted()
-        const approved = await confirm(snapshot, false)
+        const approved = await confirm(snapshot, false, resume)
         if (approved === null || !await call('active', { session, id })) return
         if (stillCurrent()) {
+          paused.delete(view)
           accept?.()
-          text = approved
+          text = redact(approved)
         }
       } catch (error) {
         if (!signal.aborted && !action && error instanceof Error) {
           failed = true
-          text = error.message === '页面仍在加载，请稍后重新读取快照，勿重复提交'
+          text = ['页面仍在加载，请稍后重新读取快照，勿重复提交', '请在右侧栏手动完成登录或验证，再重新读取快照'].includes(error.message)
             ? error.message : '快照不可用，请确认当前会话右侧栏只有一个已加载的网页'
         } else if (!signal.aborted && action && error instanceof Error) {
           failed = true

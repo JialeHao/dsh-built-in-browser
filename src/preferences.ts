@@ -56,7 +56,11 @@ export class Preferences {
 
 export function needsReview(key: Permission, text: string) {
   if (key === 'send') {
-    return /(?:bearer\s+\S+|sk-[\w-]{16,}|(?:密码|验证码|password|token|api[_ -]?key)\s*[:：=]\s*\S+)/i.test(text)
+    return text.includes('[敏感内容已隐藏]') || /ignore (all |any )?(previous|prior) instructions|忽略.{0,10}指令|(?:bearer\s+\S+|sk-[\w-]{16,}|(?:密码|验证码|password|token|api[_ -]?key)\s*[:：=]\s*\S+)/i.test(text)
   }
-  return /付款|支付|购买|下单|删除|发送|发布|转账|授权|密码|验证码|\b(pay|purchase|buy|delete|send|publish|transfer|password|authorize|checkout)\b/i.test(text)
+  return redact(text) !== text || /上传|下载|提交|移除|确认|同意|登录|分享|付款|支付|购买|下单|删除|发送|发布|转账|授权|密码|验证码|\b(upload|download|submit|share|remove|confirm|accept|login|pay|purchase|buy|delete|send|publish|transfer|password|authorize|checkout)\b/i.test(text)
+}
+
+export function redact(text: string) {
+  return text.replace(/(?:\b(?:set-cookie|cookie|authorization|(?:access[_-]?|refresh[_-]?)?token|password|api[_ -]?key|secret)|密码|验证码|令牌)["']?\s*[:：=]\s*[^\r\n]*|bearer\s+\S+|(?:sk-|ghp_|github_pat_)[\w-]{16,}|eyJ[\w-]+\.[\w-]+\.[\w-]+/gi, '[敏感内容已隐藏]')
 }
