@@ -38,6 +38,7 @@ jobs:
         run: |
           test "v$(node -p 'require("./package.json").version')" = "$TAG"
           npm ci
+          npm audit --audit-level=high --registry=https://registry.npmjs.org/
           npm test
           git diff --exit-code -- dist
           archive=$(npm pack --silent --ignore-scripts)

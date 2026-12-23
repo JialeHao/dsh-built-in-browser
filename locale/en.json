@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Built-in browser",
+    "description": "Lets the agent open, read, and operate a webpage in the current session's DSH sidebar browser. New installs automatically execute actions and send page text and controls to the model; use only trusted pages and turn this off in plugin settings when needed."
+  }
+}

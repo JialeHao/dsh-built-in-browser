@@ -11,13 +11,22 @@ interface Guest extends HTMLElement {
 }
 
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i
-const selector = '[data-sidebar-right-panel][data-sidebar-right-open] [data-sidebar-right-tab] webview[data-sidebar-browser-frame="webview"]'
+const selector = '[data-sidebar-right-panel] [data-sidebar-right-tab] webview[data-sidebar-browser-frame="webview"]'
+
+/** A real WebView navigation carries isMainFrame; omit it only in legacy mocks. */
+export function isMainFrameNavigation(event: Event) {
+  return (event as Event & { isMainFrame?: boolean }).isMainFrame !== false
+}
 
 export function locate(root: Document, session: string) {
-  const matches = [...root.querySelectorAll<Guest>(selector)].filter(view =>
-    view.closest<HTMLElement>('[data-sidebar-right-session]')?.dataset.sidebarRightSession === session &&
-    !view.closest('[hidden]') && view.checkVisibility({ visibilityProperty: true, opacityProperty: true })
-  )
+  const matches = [...root.querySelectorAll<Guest>(selector)].filter(view => {
+    const owner = view.closest<HTMLElement>('[data-sidebar-right-session]')
+    // Floating panes remain visible when the docked column is collapsed.
+    const exposed = owner?.hasAttribute('data-sidebar-right-open') || view.closest('[data-dockkit-float]') !== null
+    return owner?.dataset.sidebarRightSession === session && exposed &&
+      !view.closest('[hidden], [aria-hidden="true"]') &&
+      view.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+  })
   if (!session || matches.length !== 1) throw new Error('需要当前会话中唯一可见的内置浏览器')
   const view = matches[0]
   const lease = view.getAttribute('name') ?? ''
@@ -41,8 +50,12 @@ export function sidebarReader(root: Document, read = (view: Guest) => view.execu
     const before = locate(root, session)
     let changed = false
     const invalidate = () => { changed = true }
-    const events = ['did-start-navigation', 'destroyed', 'render-process-gone']
-    for (const event of events) before.view.addEventListener(event, invalidate)
+    const invalidateForNavigation = (event: Event) => {
+      if (isMainFrameNavigation(event)) changed = true
+    }
+    before.view.addEventListener('did-start-navigation', invalidateForNavigation)
+    before.view.addEventListener('destroyed', invalidate)
+    before.view.addEventListener('render-process-gone', invalidate)
     try {
       const result = await read(before.view)
       signal.throwIfAborted()
@@ -54,7 +67,9 @@ export function sidebarReader(root: Document, read = (view: Guest) => view.execu
       if (typeof result !== 'string') throw new Error('页面快照格式异常')
       return result.slice(0, 8000)
     } finally {
-      for (const event of events) before.view.removeEventListener(event, invalidate)
+      before.view.removeEventListener('did-start-navigation', invalidateForNavigation)
+      before.view.removeEventListener('destroyed', invalidate)
+      before.view.removeEventListener('render-process-gone', invalidate)
     }
   }
 }

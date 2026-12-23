@@ -1,0 +1,15 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="builtin-browser-accent" x1="8" y1="6" x2="29" y2="29" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7AB8F2" />
+      <stop offset="1" stop-color="#4A65E8" />
+    </linearGradient>
+  </defs>
+  <rect x="4.5" y="6.5" width="27" height="23" rx="5" stroke="url(#builtin-browser-accent)" stroke-width="2.2" />
+  <path d="M4.8 12.6H31.2" stroke="url(#builtin-browser-accent)" stroke-width="2.2" />
+  <circle cx="8.5" cy="9.5" r="1" fill="url(#builtin-browser-accent)" />
+  <circle cx="11.8" cy="9.5" r="1" fill="url(#builtin-browser-accent)" />
+  <path d="M21.8 12.8V29.2" stroke="url(#builtin-browser-accent)" stroke-width="2" stroke-linecap="round" />
+  <rect x="23.7" y="15" width="5.1" height="12.2" rx="1.7" fill="url(#builtin-browser-accent)" fill-opacity="0.28" />
+  <path d="M9 17.3H16.8M9 21.2H14.5M9 25.1H12.8" stroke="url(#builtin-browser-accent)" stroke-width="2.2" stroke-linecap="round" />
+</svg>

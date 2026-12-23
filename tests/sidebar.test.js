@@ -37,6 +37,8 @@ for (const [name, change] of Object.entries({
   'hidden tab': view => view.hidden = true,
   'foreign partition': view => view.setAttribute('partition', 'persist:other'),
   'unloaded page': view => view.getURL = () => 'about:blank',
+  'collapsed dock': view => view.closest('[data-sidebar-right-open]')?.removeAttribute('data-sidebar-right-open'),
+  'hidden from accessibility': view => view.closest('[data-sidebar-right-session]')?.setAttribute('aria-hidden', 'true'),
   'ambiguous panes': view => {
     const other = view.cloneNode()
     other.checkVisibility = () => true
@@ -60,6 +62,38 @@ test('drops results after same-URL reload', async () => {
     return 'old'
   }
   await assert.rejects(run, /丢弃/)
+})
+
+test('ignores subframe navigation while reading', async () => {
+  const { view, run, window } = fixture()
+  view.executeJavaScript = async () => {
+    const event = new window.Event('did-start-navigation')
+    Object.defineProperty(event, 'isMainFrame', { value: false })
+    view.dispatchEvent(event)
+    return 'fresh'
+  }
+  assert.equal(await run(), 'fresh')
+})
+
+test('reads a visible floating browser while the docked column is collapsed', async () => {
+  const { window } = new JSDOM(`
+    <div data-sidebar-right-session="current" data-sidebar-right-panel="push">
+      <div data-dockkit-float="floating">
+        <div data-sidebar-right-tab="tab">
+          <webview data-sidebar-browser-frame="webview" name="${crypto.randomUUID()}"
+            partition="dsh-sidebar-browser-${crypto.randomUUID()}"></webview>
+        </div>
+      </div>
+    </div>`)
+  const view = window.document.querySelector('webview')
+  view.checkVisibility = () => true
+  view.getURL = () => 'https://example.org/'
+  view.executeJavaScript = async () => 'floating page'
+  const tool = snapshotTool(sidebarReader(window.document))
+  const result = await tool.execute({}, {
+    agent: { session: { id: 'current' } }, signal: new AbortController().signal,
+  })
+  assert.equal(result, 'floating page')
 })
 
 test('drops cancelled results', async () => {

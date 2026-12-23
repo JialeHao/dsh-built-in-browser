@@ -3,7 +3,7 @@ import { registerSettings } from './settings.js'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
 import { invalidate, readReady, prepare, validate, type Action } from './actions.js'
-import { locate, sidebarReader } from './sidebar.js'
+import { isMainFrameNavigation, locate, sidebarReader } from './sidebar.js'
 
 export const inject = ['connection', 'workspaces', 'sidebarRight', 'slots']
 
@@ -37,6 +37,7 @@ function currentSession(sidebar: Sidebar) {
 
 function review(text: string, signal: AbortSignal, action: boolean, preferences: Preferences, sessionKey: string, force = false) {
   const key = action ? 'execute' : 'send'
+  preferences.refresh()
   const sensitive = force || needsReview(key, text)
   if (!sensitive && preferences.enabled(sessionKey)) return text
   const dialog = document.createElement('dialog')
@@ -118,6 +119,7 @@ export function apply(ctx: Context) {
 
   ctx.effect(() => {
     const lifetime = new AbortController()
+    window.addEventListener('storage', () => preferences.refresh(), { signal: lifetime.signal })
     const paused = new WeakSet<Element>()
     function takeover(event: Event) {
       const target = event.target
@@ -205,7 +207,10 @@ export function apply(ctx: Context) {
         view.addEventListener('render-process-gone', cancel, { signal })
         view.addEventListener('focus', cancel, { signal })
         view.addEventListener('pointerdown', cancel, { signal })
-        if (!action || !['open', 'back', 'forward', 'reload'].includes(action.kind)) view.addEventListener('did-start-navigation', cancel, { signal })
+        const mainFrameNavigation = (event: Event) => {
+          if (isMainFrameNavigation(event)) cancel()
+        }
+        if (!action || !['open', 'back', 'forward', 'reload'].includes(action.kind)) view.addEventListener('did-start-navigation', mainFrameNavigation, { signal })
         view.addEventListener('destroyed', cancel, { signal })
         if (action) {
           const operation = prepare(view, action, scope, signal)

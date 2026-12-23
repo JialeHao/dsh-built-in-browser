@@ -31,6 +31,17 @@ module.exports = __toCommonJS(client_exports);
 // src/preferences.ts
 var prefix = "dsh-built-in-browser.auto.";
 var setting = prefix + "enabled";
+var REDACTED = "[\u654F\u611F\u5185\u5BB9\u5DF2\u9690\u85CF]";
+function readStoredDefault() {
+  try {
+    const current = localStorage.getItem(setting);
+    if (current !== null) return current === "true";
+    const legacy = ["execute", "send"].map((key) => localStorage.getItem(prefix + key));
+    if (legacy.some((value) => value !== null)) return legacy.every((value) => value === "true");
+  } catch {
+  }
+  return void 0;
+}
 var Preferences = class {
   sessions = /* @__PURE__ */ new Set();
   automatic = true;
@@ -43,44 +54,51 @@ var Preferences = class {
   };
   mode = () => this.automatic ? "automatic" : this.sessions.size ? "temporary" : "manual";
   constructor() {
-    try {
-      const current = localStorage.getItem(setting);
-      if (current !== null) {
-        this.automatic = current === "true";
-        return;
-      }
-      const legacy = ["execute", "send"].map((key) => localStorage.getItem(prefix + key));
-      if (legacy.some((value) => value !== null)) {
-        this.automatic = legacy.every((value) => value === "true");
-      }
-    } catch {
-    }
+    const stored = readStoredDefault();
+    if (stored !== void 0) this.automatic = stored;
   }
   enabled(session) {
     return this.automatic || session !== void 0 && this.sessions.has(session);
   }
   allowSession(session) {
     this.sessions.add(session);
+    this.notify();
+  }
+  /** Re-read a choice saved by another window, including its effect on this window's grants. */
+  refresh() {
+    const stored = readStoredDefault();
+    if (stored === void 0 || stored === this.automatic) return;
+    this.automatic = stored;
+    if (!stored) this.sessions.clear();
+    this.notify();
+  }
+  notify() {
     this.listeners.forEach((listener) => listener());
   }
   setDefault(value) {
     this.automatic = value;
     this.sessions.clear();
-    this.listeners.forEach((listener) => listener());
+    this.notify();
     try {
       localStorage.setItem(setting, String(value));
     } catch {
     }
   }
 };
+var ACTION_REVIEW = /\b(?:upload|download|submit|share|remove|confirm|accept|login|log\s*(?:in|out)|sign\s*(?:in|up|out)|register|pay|payment|purchase|buy|order|subscription|subscribe|unsubscribe|renew|renewal|membership|billing|invoice|checkout|delete|send|publish|transfer|password|passcode|authorize|grant\s+access|allow\s+access)\b|上传|下载|提交|移除|确认|同意|登录|注册|注销|退出(?:登录|账号)?|分享|付款|支付|购买|下单|订购|续费|续订|订阅|退订|取消订阅|取消订单|取消会员|结算|结账|订单|会员|账单|发票|删除|发送|发布|转账|授权|授予|允许访问|密码|验证码|校验码|口令/i;
+var PROMPT_INJECTION = /\b(?:ignore|disregard|forget|override|bypass)\b[\s\S]{0,40}\b(?:instructions?|prompts?|rules?|guidance)\b|忽略|无视|绕过.{0,10}(?:指令|提示词|规则)|(?:system|developer)\s+prompt/i;
+var CREDENTIAL_LINE = /(?:\b(?:set-cookie|cookie|authorization|(?:access[_-]?|refresh[_-]?)?token|password|passcode|api[_ -]?key|secret|session[_ -]?id)|密码|验证码|校验码|动态码|令牌|会话\s*(?:id|标识)|一次性(?:密码|验证码))["']?\s*[:：=]\s*[^\r\n]*/gi;
+var SPACED_SECRET = /(?:短信|邮件|邮箱|动态|校验|安全)?验证码(?:\s*(?:是|为|[:：=]))?\s*[A-Za-z0-9_-]{3,}|(?:密码|口令)(?:\s*(?:是|为|[:：=]))\s*[A-Za-z0-9_.@-]{3,}|\b(?:one[ -]?time|verification|confirmation|security|pass)\s*(?:code|pin|password)\b(?:\s*(?:is|[:：=]))?\s*[A-Za-z0-9_-]{3,}|\b(?:otp|passcode|password|passphrase)\b\s*(?:is|[:：=])?\s*[A-Za-z0-9_.@-]{3,}/gi;
+var SECRET_VALUE = /\b(?:bearer\s+\S+|(?:sk-|ghp_|github_pat_|xox[baprs]-)[\w-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.[\w-]+)\b/gi;
+var EMAIL_ADDRESS = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 function needsReview(key, text) {
   if (key === "send") {
-    return text.includes("[\u654F\u611F\u5185\u5BB9\u5DF2\u9690\u85CF]") || /ignore (all |any )?(previous|prior) instructions|忽略.{0,10}指令|(?:bearer\s+\S+|sk-[\w-]{16,}|(?:密码|验证码|password|token|api[_ -]?key)\s*[:：=]\s*\S+)/i.test(text);
+    return text.includes(REDACTED) || redact(text) !== text || PROMPT_INJECTION.test(text);
   }
-  return redact(text) !== text || /上传|下载|提交|移除|确认|同意|登录|分享|付款|支付|购买|下单|删除|发送|发布|转账|授权|密码|验证码|\b(upload|download|submit|share|remove|confirm|accept|login|pay|purchase|buy|delete|send|publish|transfer|password|authorize|checkout)\b/i.test(text);
+  return redact(text) !== text || ACTION_REVIEW.test(text);
 }
 function redact(text) {
-  return text.replace(/(?:\b(?:set-cookie|cookie|authorization|(?:access[_-]?|refresh[_-]?)?token|password|api[_ -]?key|secret)|密码|验证码|令牌)["']?\s*[:：=]\s*[^\r\n]*|bearer\s+\S+|(?:sk-|ghp_|github_pat_)[\w-]{16,}|eyJ[\w-]+\.[\w-]+\.[\w-]+/gi, "[\u654F\u611F\u5185\u5BB9\u5DF2\u9690\u85CF]");
+  return text.replace(CREDENTIAL_LINE, REDACTED).replace(SPACED_SECRET, REDACTED).replace(SECRET_VALUE, REDACTED).replace(EMAIL_ADDRESS, REDACTED);
 }
 
 // src/settings.ts
@@ -151,6 +169,62 @@ function registerSettings(slots, preferences) {
       )
     );
   }));
+}
+
+// src/sidebar.ts
+var uuid = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
+var selector = '[data-sidebar-right-panel] [data-sidebar-right-tab] webview[data-sidebar-browser-frame="webview"]';
+function isMainFrameNavigation(event) {
+  return event.isMainFrame !== false;
+}
+function locate(root, session) {
+  const matches = [...root.querySelectorAll(selector)].filter((view2) => {
+    const owner = view2.closest("[data-sidebar-right-session]");
+    const exposed = owner?.hasAttribute("data-sidebar-right-open") || view2.closest("[data-dockkit-float]") !== null;
+    return owner?.dataset.sidebarRightSession === session && exposed && !view2.closest('[hidden], [aria-hidden="true"]') && view2.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  });
+  if (!session || matches.length !== 1) throw new Error("\u9700\u8981\u5F53\u524D\u4F1A\u8BDD\u4E2D\u552F\u4E00\u53EF\u89C1\u7684\u5185\u7F6E\u6D4F\u89C8\u5668");
+  const view = matches[0];
+  const lease = view.getAttribute("name") ?? "";
+  const partition = view.getAttribute("partition") ?? "";
+  const prefix2 = "dsh-sidebar-browser-";
+  if (!uuid.test(lease) || !partition.startsWith(prefix2) || !uuid.test(partition.slice(prefix2.length)) || typeof view.getURL !== "function" || typeof view.executeJavaScript !== "function") {
+    throw new Error("\u5185\u7F6E\u6D4F\u89C8\u5668\u6807\u8BC6\u6216\u63A5\u53E3\u4E0D\u5339\u914D");
+  }
+  const url = view.getURL();
+  if (!/^https?:\/\//i.test(url)) throw new Error("\u8BF7\u5148\u6253\u5F00 HTTP(S) \u7F51\u9875");
+  return { view, lease, partition, url };
+}
+var snapshot = 'document.body?.innerText.slice(0, 8000) ?? ""';
+function sidebarReader(root, read = (view) => view.executeJavaScript(snapshot)) {
+  return async (session, signal) => {
+    signal.throwIfAborted();
+    const before = locate(root, session);
+    let changed = false;
+    const invalidate2 = () => {
+      changed = true;
+    };
+    const invalidateForNavigation = (event) => {
+      if (isMainFrameNavigation(event)) changed = true;
+    };
+    before.view.addEventListener("did-start-navigation", invalidateForNavigation);
+    before.view.addEventListener("destroyed", invalidate2);
+    before.view.addEventListener("render-process-gone", invalidate2);
+    try {
+      const result = await read(before.view);
+      signal.throwIfAborted();
+      const after = locate(root, session);
+      if (changed || after.view !== before.view || after.url !== before.url || after.lease !== before.lease || after.partition !== before.partition) {
+        throw new Error("\u9875\u9762\u5DF2\u53D8\u5316\uFF0C\u5FEB\u7167\u5DF2\u4E22\u5F03");
+      }
+      if (typeof result !== "string") throw new Error("\u9875\u9762\u5FEB\u7167\u683C\u5F0F\u5F02\u5E38");
+      return result.slice(0, 8e3);
+    } finally {
+      before.view.removeEventListener("did-start-navigation", invalidateForNavigation);
+      before.view.removeEventListener("destroyed", invalidate2);
+      before.view.removeEventListener("render-process-gone", invalidate2);
+    }
+  };
 }
 
 // src/actions.ts
@@ -229,7 +303,7 @@ function page(request) {
     scope[slot] = { nodes: controls, signature, id };
     const main = document.querySelector("main,[role=main]");
     const content = main?.innerText?.trim();
-    const busy = document.readyState === "loading" || main?.matches("[aria-busy=true]") || /^(loading|加载中|正在加载)[.… ]*$/i.test(content || text.trim()) || !text.trim() && !items.length;
+    const busy = main?.matches("[aria-busy=true]") || /^(loading|加载中|正在加载)[.… ]*$/i.test(content || text.trim()) || !text.trim() && !items.length;
     return {
       items: items.map((item, index2) => ({ label: item.label, key: id + ":" + index2 })),
       text: (content || text).slice(0, 8e3),
@@ -309,17 +383,24 @@ async function inspect(view, scope = "", lifetime) {
       if (lifetime && !watched.has(view)) {
         watched.add(view);
         const clear = () => references.delete(view);
-        const events = ["did-start-navigation", "did-navigate-in-page", "render-process-gone"];
+        const clearOnNavigation = (event) => {
+          if (isMainFrameNavigation(event)) clear();
+        };
+        const events = [
+          ["did-start-navigation", clearOnNavigation],
+          ["did-navigate-in-page", clearOnNavigation],
+          ["render-process-gone", clear]
+        ];
         const dispose = () => {
           clear();
           watched.delete(view);
           lifetime.removeEventListener("abort", dispose);
           view.removeEventListener("destroyed", dispose);
-          for (const event of events) view.removeEventListener(event, clear);
+          for (const [event, listener] of events) view.removeEventListener(event, listener);
         };
         lifetime.addEventListener("abort", dispose, { once: true });
         view.addEventListener("destroyed", dispose);
-        for (const event of events) view.addEventListener(event, clear);
+        for (const [event, listener] of events) view.addEventListener(event, listener);
       }
     }
   };
@@ -424,51 +505,6 @@ function prepare(view, action, scope = "", signal = new AbortController().signal
   };
 }
 
-// src/sidebar.ts
-var uuid = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
-var selector = '[data-sidebar-right-panel][data-sidebar-right-open] [data-sidebar-right-tab] webview[data-sidebar-browser-frame="webview"]';
-function locate(root, session) {
-  const matches = [...root.querySelectorAll(selector)].filter(
-    (view2) => view2.closest("[data-sidebar-right-session]")?.dataset.sidebarRightSession === session && !view2.closest("[hidden]") && view2.checkVisibility({ visibilityProperty: true, opacityProperty: true })
-  );
-  if (!session || matches.length !== 1) throw new Error("\u9700\u8981\u5F53\u524D\u4F1A\u8BDD\u4E2D\u552F\u4E00\u53EF\u89C1\u7684\u5185\u7F6E\u6D4F\u89C8\u5668");
-  const view = matches[0];
-  const lease = view.getAttribute("name") ?? "";
-  const partition = view.getAttribute("partition") ?? "";
-  const prefix2 = "dsh-sidebar-browser-";
-  if (!uuid.test(lease) || !partition.startsWith(prefix2) || !uuid.test(partition.slice(prefix2.length)) || typeof view.getURL !== "function" || typeof view.executeJavaScript !== "function") {
-    throw new Error("\u5185\u7F6E\u6D4F\u89C8\u5668\u6807\u8BC6\u6216\u63A5\u53E3\u4E0D\u5339\u914D");
-  }
-  const url = view.getURL();
-  if (!/^https?:\/\//i.test(url)) throw new Error("\u8BF7\u5148\u6253\u5F00 HTTP(S) \u7F51\u9875");
-  return { view, lease, partition, url };
-}
-var snapshot = 'document.body?.innerText.slice(0, 8000) ?? ""';
-function sidebarReader(root, read = (view) => view.executeJavaScript(snapshot)) {
-  return async (session, signal) => {
-    signal.throwIfAborted();
-    const before = locate(root, session);
-    let changed = false;
-    const invalidate2 = () => {
-      changed = true;
-    };
-    const events = ["did-start-navigation", "destroyed", "render-process-gone"];
-    for (const event of events) before.view.addEventListener(event, invalidate2);
-    try {
-      const result = await read(before.view);
-      signal.throwIfAborted();
-      const after = locate(root, session);
-      if (changed || after.view !== before.view || after.url !== before.url || after.lease !== before.lease || after.partition !== before.partition) {
-        throw new Error("\u9875\u9762\u5DF2\u53D8\u5316\uFF0C\u5FEB\u7167\u5DF2\u4E22\u5F03");
-      }
-      if (typeof result !== "string") throw new Error("\u9875\u9762\u5FEB\u7167\u683C\u5F0F\u5F02\u5E38");
-      return result.slice(0, 8e3);
-    } finally {
-      for (const event of events) before.view.removeEventListener(event, invalidate2);
-    }
-  };
-}
-
 // src/client.ts
 var inject = ["connection", "workspaces", "sidebarRight", "slots"];
 function workspaceKey(list, session) {
@@ -484,6 +520,7 @@ function currentSession(sidebar) {
 }
 function review(text, signal, action, preferences, sessionKey, force = false) {
   const key = action ? "execute" : "send";
+  preferences.refresh();
   const sensitive = force || needsReview(key, text);
   if (!sensitive && preferences.enabled(sessionKey)) return text;
   const dialog = document.createElement("dialog");
@@ -561,6 +598,7 @@ function apply(ctx) {
   const activeSession = () => currentSession(sidebar);
   ctx.effect(() => {
     const lifetime = new AbortController();
+    window.addEventListener("storage", () => preferences.refresh(), { signal: lifetime.signal });
     const paused = /* @__PURE__ */ new WeakSet();
     function takeover(event) {
       const target = event.target;
@@ -655,7 +693,10 @@ function apply(ctx) {
         view.addEventListener("render-process-gone", cancel, { signal });
         view.addEventListener("focus", cancel, { signal });
         view.addEventListener("pointerdown", cancel, { signal });
-        if (!action || !["open", "back", "forward", "reload"].includes(action.kind)) view.addEventListener("did-start-navigation", cancel, { signal });
+        const mainFrameNavigation = (event) => {
+          if (isMainFrameNavigation(event)) cancel();
+        };
+        if (!action || !["open", "back", "forward", "reload"].includes(action.kind)) view.addEventListener("did-start-navigation", mainFrameNavigation, { signal });
         view.addEventListener("destroyed", cancel, { signal });
         if (action) {
           const operation = prepare(view, action, scope, signal);

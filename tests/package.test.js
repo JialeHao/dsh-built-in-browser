@@ -3,11 +3,35 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import manifest from '../package.json' with { type: 'json' }
 
+const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
+
 test('npm package, Cordis patch and desktop client share one module id', () => {
   const name = JSON.stringify(manifest.name)
-  const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
   assert.ok(read(manifest.dsh.bundle.patch).includes('name: ' + name))
   assert.ok(read(manifest.exports['./client']).includes('load({ id: ' + name + ','))
   assert.equal(manifest.peerDependencies['@deepseek-ai/dsh-tools'], manifest.engines.dsh)
   assert.equal(manifest.dependencies?.['@deepseek-ai/dsh-tools'], undefined)
+})
+
+test('package exposes its license, display metadata and icon', () => {
+  assert.equal(manifest.license, 'MIT')
+  assert.match(read('LICENSE'), /^MIT License/)
+  assert.equal(manifest.exports['./icon'], './icon.svg')
+  assert.equal(manifest.exports['./locale/*.json'], './locale/*.json')
+  assert.ok(manifest.files.includes('icon.svg'))
+  assert.ok(manifest.files.includes('locale/*.json'))
+  assert.ok(manifest.files.includes('LICENSE'))
+  assert.match(read('icon.svg'), /^<svg width="36" height="36" viewBox="0 0 36 36"/)
+  for (const locale of ['en', 'zh']) {
+    const meta = JSON.parse(read('locale/' + locale + '.json')).meta
+    assert.equal(typeof meta.title, 'string')
+    assert.equal(typeof meta.description, 'string')
+  }
+})
+
+test('README reference table lists all thirteen tools', () => {
+  const readme = read('README.md')
+  for (const name of ['open', 'snapshot', 'select', 'hover', 'click', 'type', 'press', 'scroll', 'wait', 'back', 'forward', 'reload', 'screenshot']) {
+    assert.ok(readme.includes('| browser_' + name + ' |'), name)
+  }
 })

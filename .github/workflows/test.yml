@@ -21,6 +21,8 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
+      - name: Audit locked dependencies
+        run: npm audit --audit-level=high --registry=https://registry.npmjs.org/
       - run: npm test
       - run: git diff --exit-code -- dist
       - run: npm pack --dry-run

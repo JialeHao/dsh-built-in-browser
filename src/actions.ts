@@ -1,5 +1,5 @@
 import { redact } from './preferences.js'
-import type { locate } from './sidebar.js'
+import { isMainFrameNavigation, type locate } from './sidebar.js'
 
 type ElementAction =
   | { kind: 'select'; ref: string; option: string }
@@ -87,7 +87,7 @@ function page(request?: { key: string; action: ElementAction }) {
     scope[slot] = { nodes: controls, signature, id: id! }
     const main = document.querySelector<HTMLElement>('main,[role=main]')
     const content = main?.innerText?.trim()
-    const busy = document.readyState === 'loading' || main?.matches('[aria-busy=true]') ||
+    const busy = main?.matches('[aria-busy=true]') ||
       /^(loading|加载中|正在加载)[.… ]*$/i.test(content || text.trim()) ||
       (!text.trim() && !items.length)
     return { items: items.map((item, index) => ({ label: item.label, key: id + ':' + index })),
@@ -173,17 +173,24 @@ export async function inspect(view: Guest, scope = '', lifetime?: AbortSignal) {
       if (lifetime && !watched.has(view)) {
         watched.add(view)
         const clear = () => references.delete(view)
-        const events = ['did-start-navigation', 'did-navigate-in-page', 'render-process-gone']
+        const clearOnNavigation = (event: Event) => {
+          if (isMainFrameNavigation(event)) clear()
+        }
+        const events = [
+          ['did-start-navigation', clearOnNavigation],
+          ['did-navigate-in-page', clearOnNavigation],
+          ['render-process-gone', clear],
+        ] as const
         const dispose = () => {
           clear()
           watched.delete(view)
           lifetime.removeEventListener('abort', dispose)
           view.removeEventListener('destroyed', dispose)
-          for (const event of events) view.removeEventListener(event, clear)
+          for (const [event, listener] of events) view.removeEventListener(event, listener)
         }
         lifetime.addEventListener('abort', dispose, { once: true })
         view.addEventListener('destroyed', dispose)
-        for (const event of events) view.addEventListener(event, clear)
+        for (const [event, listener] of events) view.addEventListener(event, listener)
       }
     },
   }

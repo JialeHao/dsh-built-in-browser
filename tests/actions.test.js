@@ -83,6 +83,31 @@ test('new snapshots, session changes and identical replacements reject old targe
   await assert.rejects(prepare(view, { kind: 'click', ref: reference(next, 'button') }, 'one').run(), /变化/)
 })
 
+test('subframe navigation keeps references while a main-frame navigation clears them', async t => {
+  const view = page(t)
+  const target = new EventTarget()
+  view.addEventListener = target.addEventListener.bind(target)
+  view.removeEventListener = target.removeEventListener.bind(target)
+  const lifetime = new AbortController()
+  const snapshot = await inspect(view, 'one', lifetime.signal)
+  snapshot.accept()
+  const ref = reference(snapshot, 'button')
+  const navigation = (name, mainFrame) => {
+    const event = new Event(name)
+    Object.defineProperty(event, 'isMainFrame', { value: mainFrame })
+    return event
+  }
+  target.dispatchEvent(navigation('did-start-navigation', false))
+  target.dispatchEvent(navigation('did-navigate-in-page', false))
+  assert.ok(prepare(view, { kind: 'click', ref }, 'one'))
+  await prepare(view, { kind: 'click', ref }, 'one').run()
+  const next = await inspect(view, 'one', lifetime.signal)
+  next.accept()
+  target.dispatchEvent(navigation('did-start-navigation', true))
+  assert.throws(() => prepare(view, { kind: 'click', ref: reference(next, 'button') }, 'one'), /失效/)
+  lifetime.abort()
+})
+
 test('open, inspect, fill, press, re-read and detect changed content', async t => {
   const view = page(t)
   view.loadURL = async url => assert.equal(url, 'https://example.org/')
@@ -187,6 +212,14 @@ test('dynamic main content replaces loading and duplicate filling is refused', a
   await fill.run()
   await assert.rejects(fill.run(), /失效/)
   assert.equal(calls, 3)
+})
+
+test('content stays readable when the document readyState remains loading', async t => {
+  const view = page(t)
+  Object.defineProperty(view.document, 'readyState', { value: 'loading', configurable: true })
+  const snapshot = await inspect(view)
+  assert.equal(snapshot.busy, false)
+  assert.match(snapshot.text, /Search/)
 })
 
 test('loading stops after two retries or cancellation', async () => {
