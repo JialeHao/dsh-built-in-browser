@@ -10,6 +10,8 @@ test('npm package, Cordis patch and desktop client share one module id', () => {
   assert.ok(read(manifest.dsh.bundle.patch).includes('name: ' + name))
   assert.ok(read(manifest.exports['./client']).includes('load({ id: ' + name + ','))
   assert.equal(manifest.peerDependencies['@deepseek-ai/dsh-tools'], manifest.engines.dsh)
+  assert.equal(manifest.devDependencies['@deepseek-ai/dsh-client-connection'], manifest.engines.dsh)
+  assert.equal(manifest.devDependencies['@deepseek-ai/dsh-tools'], manifest.engines.dsh)
   assert.equal(manifest.dependencies?.['@deepseek-ai/dsh-tools'], undefined)
 })
 
@@ -34,4 +36,12 @@ test('README reference table lists all thirteen tools', () => {
   for (const name of ['open', 'snapshot', 'select', 'hover', 'click', 'type', 'press', 'scroll', 'wait', 'back', 'forward', 'reload', 'screenshot']) {
     assert.ok(readme.includes('| browser_' + name + ' |'), name)
   }
+})
+
+test('README installation and host requirements match the package manifest', () => {
+  const readme = read('README.md')
+  assert.ok(readme.includes('DSH Desktop ' + manifest.engines.dsh))
+  assert.ok(readme.includes('@jialehao/dsh-built-in-browser@' + manifest.version))
+  assert.ok(readme.includes('/releases/tag/v' + manifest.version))
+  assert.ok(readme.includes('jialehao-dsh-built-in-browser-' + manifest.version + '.tgz'))
 })

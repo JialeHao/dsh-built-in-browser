@@ -1,6 +1,6 @@
 # DSH Built-in Browser
 
-面向 DeepSeek Harness Desktop 0.3.0-rc.4 的右侧栏内置浏览器插件。Agent 通过 DSH 原生工具系统请求操作，用户在同一个内置页面中查看结果并接管。
+面向 DeepSeek Harness Desktop 0.3.0-rc.5 的右侧栏内置浏览器插件。Agent 通过 DSH 原生工具系统请求操作，用户在同一个内置页面中查看结果并接管。
 
 ## 功能
 
@@ -11,21 +11,21 @@
 
 ## 环境要求
 
-- DSH Desktop 0.3.0-rc.4。其他宿主版本需要重新验证。
+- DSH Desktop 0.3.0-rc.5。其他宿主版本需要重新验证。
 - macOS 正式桌面端已完成主要流程验证；Windows 和 Linux 的验证范围为自动化测试。详见[桌面端验证记录](docs/desktop.md)。
 
 ## 安装
 
 ### 从 GitHub Release 安装
 
-从 [GitHub Release v1.0.2](https://github.com/JialeHao/dsh-built-in-browser/releases/tag/v1.0.2) 下载 Assets 中的 tgz 或 zip，任选一种。将 tgz 的绝对路径加上 `file:` 前缀填入「插件 → 添加插件 → 安装第三方插件」，或解压后选择包含 package.json 的 package 目录。升级时只保留一个安装来源，重启 DSH 并核对自动执行开关。
+从 [GitHub Release v1.0.3](https://github.com/JialeHao/dsh-built-in-browser/releases/tag/v1.0.3) 下载 Assets 中的 tgz 或 zip，任选一种。将 tgz 的绝对路径加上 `file:` 前缀填入「插件 → 添加插件 → 安装第三方插件」，或解压后选择包含 package.json 的 package 目录。升级时只保留一个安装来源，重启 DSH 并核对自动执行开关。
 
 ### 从 npm 安装
 
-在 DSH Desktop 0.3.0-rc.4 打开「插件 → 添加插件 → 安装第三方插件」，在「包名或地址」中输入：
+npm 包的发布状态以 npm 页面为准。若该版本尚未在 npm 上架，请先使用上面的 GitHub Release 安装包；npm 上的旧版仅声明兼容 DSH Desktop 0.3.0-rc.4。1.0.3 上架后，在 DSH Desktop 0.3.0-rc.5 打开「插件 → 添加插件 → 安装第三方插件」，在「包名或地址」中输入：
 
 ```text
-@jialehao/dsh-built-in-browser@1.0.2
+@jialehao/dsh-built-in-browser@1.0.3
 ```
 
 确认安装并启用，按提示重启 DSH。若市场暂未同步，请稍后重试。[GitHub Releases](https://github.com/JialeHao/dsh-built-in-browser/releases) 也提供预构建安装包。通过 GitHub 安装时，市场可能显示提交号；需要按版本号更新时请选择 npm 来源。
@@ -91,9 +91,9 @@ npm test
 npm pack
 ```
 
-`npm pack` 默认生成 `jialehao-dsh-built-in-browser-1.0.2.tgz`。生成的安装包包含宿主入口、客户端模块和 Cordis 配置层。包声明的 DSH 版本为 0.3.0-rc.4，其他版本需重新验证。
+`npm pack` 默认生成 `jialehao-dsh-built-in-browser-1.0.3.tgz`。生成的安装包包含宿主入口、客户端模块和 Cordis 配置层。包声明的 DSH 版本为 0.3.0-rc.5，其他版本需重新验证。
 
-本地安装可通过 DSH 的插件管理选择解压后的 package 目录，或填写 tgz 的 `file:` 地址。Windows 可使用 `file:C:/Downloads/jialehao-dsh-built-in-browser-1.0.2.tgz`，macOS 可使用 `file:/Users/用户名/Downloads/jialehao-dsh-built-in-browser-1.0.2.tgz`，请替换为实际路径。
+本地安装可通过 DSH 的插件管理选择解压后的 package 目录，或填写 tgz 的 `file:` 地址。Windows 可使用 `file:C:/Downloads/jialehao-dsh-built-in-browser-1.0.3.tgz`，macOS 可使用 `file:/Users/用户名/Downloads/jialehao-dsh-built-in-browser-1.0.3.tgz`，请替换为实际路径。
 
 ## 开发资料
 

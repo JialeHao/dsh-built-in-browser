@@ -135,3 +135,11 @@ macOS 15.8.4 arm64 的补充验收使用原生插件管理、原生 Agent 和右
 - 2026-12-23 使用 Node.js 24.22.3 执行 `npm ci`、`npm test`：53 项测试全部通过，其中新增一项设置页组件测试，确认复用原生开关且状态读写正确；`npm audit --registry=https://registry.npmjs.org/` 报告 0 个漏洞；`npm pack --dry-run` 通过并包含全部构建产物。
 
 本轮只执行构建、自动化测试、依赖审计和打包检查，没有在修改后的构建上重新执行正式桌面端实测。上面的“通过”不代表本次改动已在原生桌面端视觉复核。
+
+## 1.0.3 兼容性核对（2026-12-23）
+
+- 核对对象为 DSH 0.3.0-rc.5。当前安装的 DeepSeek Harness Desktop 运行时上报版本、官方 GitHub 预发布标签和 npm `next` 标签均为 0.3.0-rc.5；npm `latest` 仍指向 0.3.0-rc.4。
+- 对比官方 `dsh-v0.3.0-rc.4...dsh-v0.3.0-rc.5` 的 7 个提交、300 个文件：除各包版本号外，改动集中在 pwsh 可省略 `description`、终端卡片将转入后台的 shell 结果显示为普通状态，以及相关测试和预览数据。插件使用的连接 RPC、工具注册、工作区列表、侧栏浏览器 DOM 与 `sidebarRight`、设置页 Slot 和 `Switch` 接口源码均未变更；对照安装中的 rc.5 实际接口声明，未发现需要调整的运行代码。
+- 旧声明的 `engines.dsh: 0.3.0-rc.4` 是精确范围，会拒绝 rc.5。现将 `engines.dsh`、`@deepseek-ai/dsh-tools` 的 peer/dev 依赖和 `@deepseek-ai/dsh-client-connection` 的 dev 依赖统一更新为 0.3.0-rc.5，重新生成锁文件；插件版本更新为 1.0.3。
+- 使用 Node.js 24.24.0、npm 11.21.3 执行 `npm ci`、`npm test`：54 项自动化测试全部通过，其中新增的清单检查确保宿主版本声明、构建依赖和 README 安装信息一致。`npm audit --registry=https://registry.npmjs.org/` 报告 0 个漏洞；`npm pack --dry-run` 通过。
+- 本轮未修改页面控制源码，也未在 rc.5 上重新执行右侧栏页面操作实测。正式桌面端验收沿用 1.0.0 在 rc.4 上的记录；以上兼容性结论来自官方变更核对、rc.5 依赖类型检查、模拟测试和打包检查。Windows、Linux、多窗口、崩溃恢复等未验证范围不变。
