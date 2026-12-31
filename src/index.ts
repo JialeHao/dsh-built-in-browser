@@ -14,7 +14,8 @@ interface Pending {
 }
 
 export function apply(ctx: Context) {
-  const connection = ctx.get('connection') as HostConnectionHandle
+  // The client module's type augmentation also types this host-side lookup.
+  const connection = ctx.get('connection') as unknown as HostConnectionHandle
   const pending = new Map<string, Pending>()
   const handle: ConnectionRpcHandler = async (method, body, signal, peer) => {
     const denied = { ok: false as const, error: {

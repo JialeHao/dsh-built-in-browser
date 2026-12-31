@@ -15,6 +15,17 @@ test('npm package, Cordis patch and desktop client share one module id', () => {
   assert.equal(manifest.dependencies?.['@deepseek-ai/dsh-tools'], undefined)
 })
 
+test('client inject names the host client modules it reads', () => {
+  // DSH silently skips unknown inject names, so a wrong entry never fails at
+  // runtime. `@deepseek-ai/dsh-api-workspace-controller` is the client module
+  // that provides the `workspaces` service; the `ui-workspace` package is not.
+  assert.deepEqual([...manifest.dsh.client.inject].sort(), [
+    '@deepseek-ai/dsh-api-workspace-controller',
+    '@deepseek-ai/dsh-client-connection',
+    '@deepseek-ai/dsh-client-ui-sidebar-browser',
+  ])
+})
+
 test('package exposes its license, display metadata and icon', () => {
   assert.equal(manifest.license, 'MIT')
   assert.match(read('LICENSE'), /^MIT License/)

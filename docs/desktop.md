@@ -1,5 +1,11 @@
 # 桌面端验证记录
 
+## 当前状态
+
+- 当前声明的宿主为 DSH Desktop 0.4.0-rc.2（1.0.4），依据是源码逐文件核对，未在 0.4.0-rc.2 上实测。
+- 最近一次正式桌面端实测是 1.0.0 在 macOS / 0.3.0-rc.4 上的验收（见下文）。Windows、Linux、多窗口、崩溃恢复与长期稳定性始终未实测。
+- 下文按时间顺序追加，早期小节描述的是当时的原型状态，不代表当前实现；与本节冲突时以本节为准。
+
 ## 源码基线
 
 官方标签 dsh-v0.3.0-rc.4，提交 22a53e17f6b4c38096bfa655da76c46f2f9887b3。
@@ -143,3 +149,15 @@ macOS 15.8.4 arm64 的补充验收使用原生插件管理、原生 Agent 和右
 - 旧声明的 `engines.dsh: 0.3.0-rc.4` 是精确范围，会拒绝 rc.5。现将 `engines.dsh`、`@deepseek-ai/dsh-tools` 的 peer/dev 依赖和 `@deepseek-ai/dsh-client-connection` 的 dev 依赖统一更新为 0.3.0-rc.5，重新生成锁文件；插件版本更新为 1.0.3。
 - 使用 Node.js 24.24.0、npm 11.21.3 执行 `npm ci`、`npm test`：54 项自动化测试全部通过，其中新增的清单检查确保宿主版本声明、构建依赖和 README 安装信息一致。`npm audit --registry=https://registry.npmjs.org/` 报告 0 个漏洞；`npm pack --dry-run` 通过。
 - 本轮未修改页面控制源码，也未在 rc.5 上重新执行右侧栏页面操作实测。正式桌面端验收沿用 1.0.0 在 rc.4 上的记录；以上兼容性结论来自官方变更核对、rc.5 依赖类型检查、模拟测试和打包检查。Windows、Linux、多窗口、崩溃恢复等未验证范围不变。
+
+## 1.0.4 兼容性核对（2027-01-01）
+
+- 核对对象为 DSH 0.4.0-rc.2。npm `latest`、`next` 均指向 0.4.0-rc.2（`alpha` 为 0.4.1-alpha.1）；官方标签 `dsh-v0.4.0-rc.2`，提交 29eacede。旧声明的 `engines.dsh: 0.3.0-rc.5` 是精确范围，会拒绝新宿主。
+- 以无 blob 浅克隆取得 `dsh-v0.3.0-rc.5` 与 `dsh-v0.4.0-rc.2`，对插件依赖的路径逐文件 `git diff`：
+  - 宿主侧 SDK（npm 包）：`@deepseek-ai/dsh-client-connection` 的 `rpc.d.ts` 无差异；`@deepseek-ai/dsh-tools` 的 `contracts.d.ts` 仅注释变化；`tools.register()` 与 `connection.rpc.handle()` 仍绑定调用方 Context；`agent.session.id` 保留。0.4 的 SDK 要求 `@deepseek-ai/cordis ~4.3.0`。
+  - 桌面桥接与 WebView：`apps/desktop/src/browser-guests.ts`、`preload-browser.ts`，`ui-sidebar-browser` 的 `ElectronWebviewPresentation.ts`、`ElectronWebViewImpl.ts`，以及 `ui-primitives` 的 `Switch.tsx` 零差异；该包只有俄语文案和一个 CSS 规则变化。分区前缀 `dsh-sidebar-browser-`、`data-sidebar-browser-frame="webview"`、`window.__ModuleLoader__.load({ id, factory })` 保留。
+  - 右侧栏：`ui-sidebar-right` 有较大重构（`service.ts`、`SidebarRight.tsx`、`stores.ts`、新增 session-views 与 seat）。插件依赖的 `data-sidebar-right-session/-open/-panel/-tab` 与 `data-dockkit-float` 在两个标签中出现次数一致；`sidebarRight.commandTarget(element)`、`openTabs`、`openTab(kind, { params })` 的签名与实现逻辑不变；`BROWSER_KIND` 仍为 `browser`，标签参数仍含 `url`。
+  - 工作区：`@deepseek-ai/dsh-api-workspace-controller` 仍是带 `dsh.client` 清单的客户端模块并提供 `workspaces` 服务；`workspaces.list.getSnapshot()` 仍返回 `{ items, phase, … }`，`WorkspaceView.path` 与 `sessionIds` 保留。宿主对未知的 `dsh.client.inject` 包名静默跳过，因此清单中的 inject 条目保持不变，并新增测试锁定。
+- 0.4 的客户端类型包新增了对 cordis `Context` 的 `connection` 增强，与宿主句柄类型不再重叠；`src/index.ts` 的 `ctx.get('connection')` 断言改为经 `unknown` 中转。仅类型层面，运行时不变，`dist` 只多一行注释。
+- 2027-01-01 执行 `npm test`：55 项自动化测试全部通过；`npm audit --registry=https://registry.npmjs.org/` 报告 0 个漏洞；`npm pack --dry-run` 包含全部构建产物。本机只有 Node.js 26.15.1，Release 工作流会在发布前以 Node.js 24 重新执行同一套检查。
+- 未在 0.4.0-rc.2 上重新执行 Electron 集成或正式桌面端实测。右侧栏重构后的 `commandTarget(null)` 回退、`openTab` 创建标签、浮动面板定位等行为只核对了源码签名，未实测。正式桌面端验收沿用 1.0.0 在 0.3.0-rc.4 上的记录；Windows、Linux、多窗口、崩溃恢复等未验证范围不变。

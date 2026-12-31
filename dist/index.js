@@ -2,6 +2,7 @@ import { actionTools, snapshotTool } from './tool.js';
 export const name = 'dsh-built-in-browser';
 export const inject = ['tools', 'connection', 'webServer'];
 export function apply(ctx) {
+    // The client module's type augmentation also types this host-side lookup.
     const connection = ctx.get('connection');
     const pending = new Map();
     const handle = async (method, body, signal, peer) => {

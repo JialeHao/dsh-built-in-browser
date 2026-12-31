@@ -1,6 +1,6 @@
 {
   "name": "@jialehao/dsh-built-in-browser",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -8,15 +8,15 @@
     "test": "npm run build && node --test tests/*.test.js"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "~4.2.1",
-    "@deepseek-ai/dsh-client-connection": "0.3.0-rc.5",
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.5",
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-client-connection": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-tools": "0.4.0-rc.2",
     "esbuild": "^0.28.2",
     "jsdom": "^31.3.0",
     "typescript": "~5.9.3"
   },
   "engines": {
-    "dsh": "0.3.0-rc.5"
+    "dsh": "0.4.0-rc.2"
   },
   "main": "./dist/index.js",
   "exports": {
@@ -61,7 +61,7 @@
   },
   "author": "JialeHao",
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.5"
+    "@deepseek-ai/dsh-tools": "0.4.0-rc.2"
   },
   "publishConfig": {
     "access": "public",
