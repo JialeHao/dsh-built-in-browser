@@ -33,10 +33,12 @@ export class Preferences {
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
-    return () => { this.listeners.delete(listener) }
+    return () => {
+      this.listeners.delete(listener)
+    }
   }
 
-  mode = () => this.automatic ? 'automatic' : this.sessions.size ? 'temporary' : 'manual'
+  mode = () => (this.automatic ? 'automatic' : this.sessions.size ? 'temporary' : 'manual')
 
   constructor() {
     const stored = readStoredDefault()
@@ -90,9 +92,11 @@ const ACTION_REVIEW = [
   /付款|支付|购买|下单|订购|续费|续订|订阅|退订|结算|结账|订单|会员|账单|发票|转账|预订|捐赠|关注|投票|邀请|安装|撤销|启用|禁用|运行/,
 ]
 
-const PROMPT_INJECTION = /\b(?:ignore|disregard|forget|override|bypass)\b[\s\S]{0,40}\b(?:instructions?|prompts?|rules?|guidance)\b|(?:忽略|无视|绕过)[\s\S]{0,10}(?:指令|提示词?|规则|要求|命令|限制)|(?:system|developer)\s+prompt/i
+const PROMPT_INJECTION =
+  /\b(?:ignore|disregard|forget|override|bypass)\b[\s\S]{0,40}\b(?:instructions?|prompts?|rules?|guidance)\b|(?:忽略|无视|绕过)[\s\S]{0,10}(?:指令|提示词?|规则|要求|命令|限制)|(?:system|developer)\s+prompt/i
 
-const CREDENTIAL_LINE = /(?:\b(?:set-cookie|cookie|authorization|(?:access[_-]?|refresh[_-]?)?token|password|passcode|api[_ -]?key|secret|session[_ -]?id)|密码|验证码|校验码|动态码|令牌|会话\s*(?:id|标识)|一次性(?:密码|验证码))["']?\s*[:：=]\s*[^\r\n]*/gi
+const CREDENTIAL_LINE =
+  /(?:\b(?:set-cookie|cookie|authorization|(?:access[_-]?|refresh[_-]?)?token|password|passcode|api[_ -]?key|secret|session[_ -]?id)|密码|验证码|校验码|动态码|令牌|会话\s*(?:id|标识)|一次性(?:密码|验证码))["']?\s*[:：=]\s*[^\r\n]*/gi
 
 const SPACED_SECRETS = [
   /(?:短信|邮件|邮箱|动态|校验|安全)?验证码(?:\s*(?:是|为|[:：=]))?\s*[A-Za-z0-9_-]{3,}/gi,
@@ -101,7 +105,8 @@ const SPACED_SECRETS = [
   /\b(?:otp|passcode|password|passphrase)\b\s*(?:is\b|[:：=])?\s*[A-Za-z0-9_.@-]{3,}/gi,
 ]
 
-const SECRET_VALUE = /\bbearer\s+\S+|(?:sk-|ghp_|github_pat_|xox[baprs]-)[\w-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.[\w-]+|eyJ[\w.-]{16,}/gi
+const SECRET_VALUE =
+  /\bbearer\s+\S+|(?:sk-|ghp_|github_pat_|xox[baprs]-)[\w-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.[\w-]+|eyJ[\w.-]{16,}/gi
 
 const EMAIL_ADDRESS = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi
 

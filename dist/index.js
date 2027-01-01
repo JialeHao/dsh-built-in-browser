@@ -10,16 +10,24 @@ export function apply(ctx) {
     const connection = ctx.get('connection');
     const pending = new Map();
     let foreground;
-    const languageFor = (session) => pending.get(session)?.locale ??
-        (foreground?.session === session ? foreground.locale : undefined);
+    const languageFor = (session) => pending.get(session)?.locale ?? (foreground?.session === session ? foreground.locale : undefined);
     const handle = async (method, body, signal, peer) => {
-        const locale = body && typeof body === 'object' && 'locale' in body &&
-            (body.locale === 'zh' || body.locale === 'en') ? body.locale : undefined;
-        const denied = { ok: false, error: {
-                code: 'sidebar/invalid', message: hostText(locale, '请求无效或已过期', 'Invalid or expired request.'), details: {},
-            } };
-        if (peer.principal.kind !== 'owner' || signal.aborted ||
-            !body || typeof body !== 'object' || !('session' in body) ||
+        const locale = body && typeof body === 'object' && 'locale' in body && (body.locale === 'zh' || body.locale === 'en')
+            ? body.locale
+            : undefined;
+        const denied = {
+            ok: false,
+            error: {
+                code: 'sidebar/invalid',
+                message: hostText(locale, '请求无效或已过期', 'Invalid or expired request.'),
+                details: {},
+            },
+        };
+        if (peer.principal.kind !== 'owner' ||
+            signal.aborted ||
+            !body ||
+            typeof body !== 'object' ||
+            !('session' in body) ||
             typeof body.session !== 'string')
             return denied;
         const job = pending.get(body.session);

@@ -21,7 +21,12 @@ test('npm package, Cordis patch and desktop client share one module id', () => {
 test('every generated module has a linked source map for the checked-in source', () => {
   for (const file of readdirSync(new URL('../src/', import.meta.url)).filter(name => name.endsWith('.ts'))) {
     const js = file.replace(/\.ts$/, '.js')
-    assert.ok(read('dist/' + js).trimEnd().endsWith('//# sourceMappingURL=' + js + '.map'), js)
+    assert.ok(
+      read('dist/' + js)
+        .trimEnd()
+        .endsWith('//# sourceMappingURL=' + js + '.map'),
+      js,
+    )
     const map = JSON.parse(read('dist/' + js + '.map'))
     assert.equal(map.version, 3)
     assert.ok(map.mappings.length > 0)
@@ -62,7 +67,21 @@ test('package exposes its license, display metadata and icon', () => {
 
 test('README reference table lists all thirteen tools', () => {
   const readme = read('README.md')
-  for (const name of ['open', 'snapshot', 'select', 'hover', 'click', 'type', 'press', 'scroll', 'wait', 'back', 'forward', 'reload', 'screenshot']) {
+  for (const name of [
+    'open',
+    'snapshot',
+    'select',
+    'hover',
+    'click',
+    'type',
+    'press',
+    'scroll',
+    'wait',
+    'back',
+    'forward',
+    'reload',
+    'screenshot',
+  ]) {
     assert.ok(readme.includes('| browser_' + name + ' |'), name)
   }
 })

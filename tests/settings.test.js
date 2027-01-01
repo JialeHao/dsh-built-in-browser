@@ -9,7 +9,9 @@ test('plugin settings reuse the shared DSH Switch and keep preference wiring', t
     else globalThis.require = previousRequire
   })
 
-  function NativeSwitch() { return null }
+  function NativeSwitch() {
+    return null
+  }
   globalThis.require = id => {
     if (id === 'react') {
       return {
@@ -25,8 +27,10 @@ test('plugin settings reuse the shared DSH Switch and keep preference wiring', t
   let automatic = true
   const preferences = {
     subscribe: () => () => {},
-    mode: () => automatic ? 'automatic' : 'manual',
-    setDefault(next) { automatic = next },
+    mode: () => (automatic ? 'automatic' : 'manual'),
+    setDefault(next) {
+      automatic = next
+    },
   }
   let registration
   const slots = {
@@ -77,7 +81,9 @@ test('plugin settings reuse the shared DSH Switch and keep preference wiring', t
   assert.equal(nextNodes.find(node => node.type === NativeSwitch).props.checked, false)
 
   globalThis.document = { documentElement: { lang: 'en-US' } }
-  t.after(() => { delete globalThis.document })
+  t.after(() => {
+    delete globalThis.document
+  })
   nodes.length = 0
   walk(registration.component())
   assert.match(nodes.find(node => node.type === NativeSwitch).props.label, /send page content/)

@@ -4,17 +4,24 @@ import { JSDOM } from 'jsdom'
 import { isPrivateHost, readReady, inspect, prepare, validate } from '../dist/actions.js'
 
 function page(t) {
-  const { window } = new JSDOM(`
+  const { window } = new JSDOM(
+    `
     <input type="search" placeholder="Search">
     <input hidden type="password">
     <input hidden autocomplete="one-time-code">
     <input type="file">
     <button disabled>Disabled</button>
     <button id="submit">Search</button>
-  `, { url: 'https://example.org/', runScripts: 'outside-only' })
+  `,
+    { url: 'https://example.org/', runScripts: 'outside-only' },
+  )
   t.after(() => window.close())
   window.HTMLElement.prototype.checkVisibility = () => true
-  Object.defineProperty(window.HTMLElement.prototype, "innerText", { get() { return this.textContent } })
+  Object.defineProperty(window.HTMLElement.prototype, 'innerText', {
+    get() {
+      return this.textContent
+    },
+  })
   return {
     document: window.document,
     getURL: () => window.location.href,
@@ -31,17 +38,51 @@ test('open restricts schemes and rejects embedded credentials', () => {
 })
 
 test('loopback, private and link-local hosts are recognised; public ones are not', () => {
-  for (const url of ['http://localhost:3000/', 'http://LOCALHOST./', 'http://app.localhost/', 'http://printer.local/',
-    'http://db.internal/', 'http://127.0.0.1/', 'http://127.1/', 'http://2130706433/', 'http://10.1.2.3/',
-    'http://172.16.0.1/', 'http://172.31.255.1/', 'http://192.168.1.1/', 'http://169.254.169.254/latest/meta-data/',
-    'http://100.64.0.1/', 'http://0.0.0.0/', 'http://224.0.0.1/', 'http://[::1]/', 'http://[::ffff:127.0.0.1]/',
-    'http://nas/', 'http://router.lan/', 'http://home.arpa/', 'http://box.home.arpa/', 'http://localhost../',
-    'http://[fd00::1]/', 'http://[fe80::1]/', 'http://[ff02::1]/', 'not a url']) {
+  for (const url of [
+    'http://localhost:3000/',
+    'http://LOCALHOST./',
+    'http://app.localhost/',
+    'http://printer.local/',
+    'http://db.internal/',
+    'http://127.0.0.1/',
+    'http://127.1/',
+    'http://2130706433/',
+    'http://10.1.2.3/',
+    'http://172.16.0.1/',
+    'http://172.31.255.1/',
+    'http://192.168.1.1/',
+    'http://169.254.169.254/latest/meta-data/',
+    'http://100.64.0.1/',
+    'http://0.0.0.0/',
+    'http://224.0.0.1/',
+    'http://[::1]/',
+    'http://[::ffff:127.0.0.1]/',
+    'http://nas/',
+    'http://router.lan/',
+    'http://home.arpa/',
+    'http://box.home.arpa/',
+    'http://localhost../',
+    'http://[fd00::1]/',
+    'http://[fe80::1]/',
+    'http://[ff02::1]/',
+    'not a url',
+  ]) {
     assert.equal(isPrivateHost(url), true, url)
   }
-  for (const url of ['https://example.com/', 'http://localhost.example.com/', 'http://172.15.0.1/', 'http://172.32.0.1/',
-    'http://100.63.0.1/', 'http://100.128.0.1/', 'http://8.8.8.8/', 'http://[2606:4700::1111]/',
-    'https://fda.gov/', 'https://fc.example/', 'https://[::ffff:8.8.8.8]/', 'https://[fc::1]/']) {
+  for (const url of [
+    'https://example.com/',
+    'http://localhost.example.com/',
+    'http://172.15.0.1/',
+    'http://172.32.0.1/',
+    'http://100.63.0.1/',
+    'http://100.128.0.1/',
+    'http://8.8.8.8/',
+    'http://[2606:4700::1111]/',
+    'https://fda.gov/',
+    'https://fc.example/',
+    'https://[::ffff:8.8.8.8]/',
+    'https://[fc::1]/',
+  ]) {
     assert.equal(isPrivateHost(url), false, url)
   }
 })
@@ -147,12 +188,18 @@ test('open, inspect, fill, press, re-read and detect changed content', async t =
 
 test('bounded scrolling, key allowlist, cancellable wait and local capture', async t => {
   const view = page(t)
-  for (const action of [{ kind: 'wait', ms: 15001 }, { kind: 'scroll', pixels: '1' },
-    { kind: 'scroll', pixels: 5001 }, { kind: 'press', ref: 'e1', key: 'F5' }]) {
+  for (const action of [
+    { kind: 'wait', ms: 15001 },
+    { kind: 'scroll', pixels: '1' },
+    { kind: 'scroll', pixels: 5001 },
+    { kind: 'press', ref: 'e1', key: 'F5' },
+  ]) {
     assert.throws(() => validate(action))
   }
   let top
-  view.document.defaultView.scrollBy = options => { top = options.top }
+  view.document.defaultView.scrollBy = options => {
+    top = options.top
+  }
   await prepare(view, { kind: 'scroll', pixels: -200 }).run()
   assert.equal(top, -200)
   const controller = new AbortController()
@@ -241,10 +288,12 @@ test('content stays readable when the document readyState remains loading', asyn
 
 test('loading stops after two retries or cancellation', async () => {
   let calls = 0
-  const view = { executeJavaScript: async () => {
-    calls++
-    return { busy: true, items: [], text: '' }
-  } }
+  const view = {
+    executeJavaScript: async () => {
+      calls++
+      return { busy: true, items: [], text: '' }
+    },
+  }
   const controller = new AbortController()
   const read = () => readReady(view, '', controller.signal, controller.signal, () => true)
   await assert.rejects(read(), /仍在加载/)
@@ -271,7 +320,8 @@ test('login and CAPTCHA block reading, recovery requires fresh references', asyn
 test('select, checkbox and hover have observable effects and consume references', async t => {
   const view = page(t)
   const { body } = view.document
-  body.innerHTML = '<select><option>A</option><option>B</option><option disabled>C</option></select><input type="checkbox"><button>Help</button>'
+  body.innerHTML =
+    '<select><option>A</option><option>B</option><option disabled>C</option></select><input type="checkbox"><button>Help</button>'
   const act = async (tag, kind, option) => {
     const snapshot = await inspect(view)
     snapshot.accept()
@@ -301,11 +351,17 @@ test('secrets removed from text and control labels, credentials rejected in navi
 test('passive site keys and badges allow reading, visible verification still blocks', async t => {
   const view = page(t)
   const { body } = view.document
-  body.innerHTML = '<div data-sitekey="test">Article</div><div class="grecaptcha-badge" data-sitekey="test"><iframe src="/recaptcha"></iframe></div>'
+  body.innerHTML =
+    '<div data-sitekey="test">Article</div><div class="grecaptcha-badge" data-sitekey="test"><iframe src="/recaptcha"></iframe></div>'
   assert.match((await inspect(view)).text, /Article/)
-  for (const html of ['<div class="g-recaptcha"></div>', '<div class="h-captcha"></div>',
-    '<div class="cf-turnstile"></div>', '<iframe src="/captcha/start"></iframe>',
-    '<input autocomplete="section-a one-time-code">', '<div class="grecaptcha-badge"><input type=password></div>']) {
+  for (const html of [
+    '<div class="g-recaptcha"></div>',
+    '<div class="h-captcha"></div>',
+    '<div class="cf-turnstile"></div>',
+    '<iframe src="/captcha/start"></iframe>',
+    '<input autocomplete="section-a one-time-code">',
+    '<div class="grecaptcha-badge"><input type=password></div>',
+  ]) {
     body.innerHTML = html
     await assert.rejects(inspect(view), /手动完成/)
   }
@@ -314,7 +370,12 @@ test('passive site keys and badges allow reading, visible verification still blo
 test('secrets spanning the body, main and element label limits are masked before truncation', async t => {
   const view = page(t)
   const { body } = view.document
-  for (const secret of ['AKIAIOSFODNN7EXAMPLE', 'eyJabc.def.ghijkl', 'eyJabc.' + 'x'.repeat(1600) + '.end', 'sk-' + 'Z'.repeat(40)]) {
+  for (const secret of [
+    'AKIAIOSFODNN7EXAMPLE',
+    'eyJabc.def.ghijkl',
+    'eyJabc.' + 'x'.repeat(1600) + '.end',
+    'sk-' + 'Z'.repeat(40),
+  ]) {
     for (const tag of ['div', 'main', 'button']) {
       const el = view.document.createElement(tag)
       const limit = tag === 'button' ? 488 : 7996
@@ -336,7 +397,8 @@ test('secrets spanning the body, main and element label limits are masked before
 test('file, nested frame, closed shadow and dialog boundaries, visible table text', async t => {
   const view = page(t)
   const { body } = view.document
-  body.innerHTML = '<input type=file><iframe></iframe><div></div><table><tr><td>单元格</td></tr></table><dialog open><button>关闭</button></dialog>'
+  body.innerHTML =
+    '<input type=file><iframe></iframe><div></div><table><tr><td>单元格</td></tr></table><dialog open><button>关闭</button></dialog>'
   body.querySelector('iframe').contentDocument.body.innerHTML = '<button>内部</button>'
   body.querySelector('div').attachShadow({ mode: 'closed' }).innerHTML = '<button>隐藏</button>'
   const snap = await inspect(view)
@@ -358,7 +420,10 @@ test('100 controls maximum and previous workspace cannot reuse a reference', asy
 test('main controls precede navigation and support ARIA states, summaries and safe labels', async t => {
   const view = page(t)
   const { body } = view.document
-  body.innerHTML = '<nav>' + '<a href="/news">News</a>'.repeat(120) + '</nav>' +
+  body.innerHTML =
+    '<nav>' +
+    '<a href="/news">News</a>'.repeat(120) +
+    '</nav>' +
     '<main><span role="tab" aria-selected="true">First</span><div role="option">Second</div>' +
     '<div role="menuitem">Menu</div><div role="link">More</div>' +
     '<div role="checkbox" aria-checked="false">Notify</div><span role="radio">Color</span>' +
@@ -371,8 +436,17 @@ test('main controls precede navigation and support ARIA states, summaries and sa
   const controls = snap.text.split('\n').filter(line => /^\[e\d+\]/.test(line))
   assert.equal(controls.length, 100)
   assert.match(controls[0], /tab First 已选/)
-  for (const label of ['option Second', 'menuitem Menu', 'link More', 'checkbox Notify 未选', 'radio Color',
-    'summary Details', 'div Editor', 'label Switch', 'input Switch 未选']) {
+  for (const label of [
+    'option Second',
+    'menuitem Menu',
+    'link More',
+    'checkbox Notify 未选',
+    'radio Color',
+    'summary Details',
+    'div Editor',
+    'label Switch',
+    'input Switch 未选',
+  ]) {
     assert.equal(controls.filter(line => line.endsWith(label)).length, 1, label)
   }
   assert.doesNotMatch(controls.join('\n'), /File|Unsupported|Disabled/)
@@ -394,8 +468,14 @@ test('a centered primary pointer sequence activates once, including a checkbox',
   const snap = await inspect(view)
   snap.accept()
   await prepare(view, { kind: 'click', ref: reference(snap, 'input') }).run()
-  assert.deepEqual(events.map(e => e.type), ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'change'])
-  assert.deepEqual(events.slice(0, 5).map(e => e.buttons), [1, 1, 0, 0, 0])
+  assert.deepEqual(
+    events.map(e => e.type),
+    ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'change'],
+  )
+  assert.deepEqual(
+    events.slice(0, 5).map(e => e.buttons),
+    [1, 1, 0, 0, 0],
+  )
   assert.equal(events[0].pointerType, 'mouse')
   assert.equal(events[0].isPrimary, true)
   assert.ok(events.slice(0, 5).every(e => e.clientX === 25 && e.clientY === 40 && e.cancelable))
@@ -403,7 +483,15 @@ test('a centered primary pointer sequence activates once, including a checkbox',
 })
 
 test('a changed, disabled or detached control receives no click after pointerdown', async t => {
-  for (const change of [el => el.replaceWith(el.cloneNode(true)), el => { el.disabled = true }, el => { el.textContent = 'Delete' }]) {
+  for (const change of [
+    el => el.replaceWith(el.cloneNode(true)),
+    el => {
+      el.disabled = true
+    },
+    el => {
+      el.textContent = 'Delete'
+    },
+  ]) {
     const view = page(t)
     const button = view.document.querySelector('#submit')
     let clicks = 0
@@ -454,14 +542,17 @@ test('destroy and disable release all observers, including after re-enable', asy
 test('plain control labels skip innerText and nested labels never use hidden or script text', async t => {
   const view = page(t)
   const { body } = view.document
-  body.innerHTML = '<button>Visible<span hidden>Private</span><script>hiddenData()</script></button>' +
+  body.innerHTML =
+    '<button>Visible<span hidden>Private</span><script>hiddenData()</script></button>' +
     '<button>Plain</button>'.repeat(99)
   let reads = 0
   for (const element of [body, ...body.children]) {
-    Object.defineProperty(element, 'innerText', { get() {
-      reads++
-      return element === body ? 'Body' : element === body.firstElementChild ? 'Visible' : 'Plain'
-    } })
+    Object.defineProperty(element, 'innerText', {
+      get() {
+        reads++
+        return element === body ? 'Body' : element === body.firstElementChild ? 'Visible' : 'Plain'
+      },
+    })
   }
   const { text } = await inspect(view)
   assert.equal((text.match(/\] button /g) ?? []).length, 100)

@@ -16,7 +16,10 @@ export function hostText(locale: Language | undefined, zh: string, en: string) {
 
 // Only errors constructed here with fixed guidance may pass through to the model.
 export class BrowserError extends Error {
-  constructor(readonly zh: string, readonly en: string) {
+  constructor(
+    readonly zh: string,
+    readonly en: string,
+  ) {
     super(ui(zh, en))
   }
 }

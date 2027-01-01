@@ -160,10 +160,11 @@ function locate(root, session) {
     const exposed = owner?.hasAttribute("data-sidebar-right-open") || view2.closest("[data-dockkit-float]") !== null;
     return owner?.dataset.sidebarRightSession === session && exposed && !view2.closest('[hidden], [aria-hidden="true"]') && view2.checkVisibility({ visibilityProperty: true, opacityProperty: true });
   });
-  if (!session || matches.length !== 1) throw new BrowserError(
-    "\u9700\u8981\u5F53\u524D\u4F1A\u8BDD\u4E2D\u552F\u4E00\u53EF\u89C1\u7684\u5185\u7F6E\u6D4F\u89C8\u5668\uFF0C\u8BF7\u5728\u53F3\u4FA7\u680F\u53EA\u663E\u793A\u4E00\u4E2A\u7F51\u9875",
-    "Show exactly one browser page in the current session\u2019s sidebar."
-  );
+  if (!session || matches.length !== 1)
+    throw new BrowserError(
+      "\u9700\u8981\u5F53\u524D\u4F1A\u8BDD\u4E2D\u552F\u4E00\u53EF\u89C1\u7684\u5185\u7F6E\u6D4F\u89C8\u5668\uFF0C\u8BF7\u5728\u53F3\u4FA7\u680F\u53EA\u663E\u793A\u4E00\u4E2A\u7F51\u9875",
+      "Show exactly one browser page in the current session\u2019s sidebar."
+    );
   const view = matches[0];
   const lease = view.getAttribute("name") ?? "";
   const partition = view.getAttribute("partition") ?? "";
@@ -175,10 +176,8 @@ function locate(root, session) {
     );
   }
   const url = view.getURL();
-  if (!/^https?:\/\//i.test(url)) throw new BrowserError(
-    "\u8BF7\u5148\u6253\u5F00 HTTP(S) \u7F51\u9875\u5E76\u7B49\u5F85\u52A0\u8F7D\u5B8C\u6210",
-    "Open an HTTP(S) page and wait for it to load."
-  );
+  if (!/^https?:\/\//i.test(url))
+    throw new BrowserError("\u8BF7\u5148\u6253\u5F00 HTTP(S) \u7F51\u9875\u5E76\u7B49\u5F85\u52A0\u8F7D\u5B8C\u6210", "Open an HTTP(S) page and wait for it to load.");
   return { view, lease, partition, url };
 }
 function sidebarReader(root, read) {
@@ -200,9 +199,13 @@ function sidebarReader(root, read) {
       signal.throwIfAborted();
       const after = locate(root, session);
       if (changed || after.view !== before.view || after.url !== before.url || after.lease !== before.lease || after.partition !== before.partition) {
-        throw new BrowserError("\u9875\u9762\u5DF2\u53D8\u5316\uFF0C\u5FEB\u7167\u5DF2\u4E22\u5F03\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6", "Page changed. Discarded the snapshot. Take a new one.");
+        throw new BrowserError(
+          "\u9875\u9762\u5DF2\u53D8\u5316\uFF0C\u5FEB\u7167\u5DF2\u4E22\u5F03\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6",
+          "Page changed. Discarded the snapshot. Take a new one."
+        );
       }
-      if (typeof result !== "string") throw new BrowserError("\u9875\u9762\u5FEB\u7167\u683C\u5F0F\u5F02\u5E38\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6", "Invalid page snapshot. Take a new one.");
+      if (typeof result !== "string")
+        throw new BrowserError("\u9875\u9762\u5FEB\u7167\u683C\u5F0F\u5F02\u5E38\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6", "Invalid page snapshot. Take a new one.");
       return result.slice(0, 8e3);
     } finally {
       before.view.removeEventListener("did-start-navigation", invalidateForNavigation);
@@ -222,7 +225,8 @@ function validateURL(value) {
   } catch {
     throw invalid();
   }
-  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || redact(url.href) !== url.href || url.href.length > 4096) throw invalid();
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || redact(url.href) !== url.href || url.href.length > 4096)
+    throw invalid();
   return url.href;
 }
 function validate(action) {
@@ -290,7 +294,9 @@ function page(english, request) {
   };
   const credentials = 'input[type=password],input[autocomplete~="one-time-code" i],input[name*="captcha" i]';
   const widgets = '.g-recaptcha,.h-captcha,.cf-turnstile,iframe[src*="captcha" i],iframe[src*="challenges.cloudflare.com" i]';
-  const challenge = [...document.querySelectorAll(credentials)].some(visible) || [...document.querySelectorAll(widgets)].some((el) => visible(el) && !el.closest('.grecaptcha-badge,[data-size="invisible"]'));
+  const challenge = [...document.querySelectorAll(credentials)].some(visible) || [...document.querySelectorAll(widgets)].some(
+    (el) => visible(el) && !el.closest('.grecaptcha-badge,[data-size="invisible"]')
+  );
   if (challenge) return { blocked: true };
   const roles = ["button", "tab", "option", "menuitem", "link", "checkbox", "radio"];
   const selector2 = [
@@ -307,15 +313,19 @@ function page(english, request) {
     ...roles.map((role) => '[role="' + role + '"]')
   ].join(",");
   const eligible = (element2) => {
-    if (!(element2 instanceof HTMLElement) || !visible(element2) || element2.closest("[aria-disabled=true],[aria-hidden=true]") || element2.matches(":disabled,iframe,object,embed")) return false;
+    if (!(element2 instanceof HTMLElement) || !visible(element2) || element2.closest("[aria-disabled=true],[aria-hidden=true]") || element2.matches(":disabled,iframe,object,embed"))
+      return false;
     const label = element2.closest("label");
     if (label && label.control !== element2) {
       const control = label.control;
-      if (!control?.matches("input[type=checkbox],input[type=radio]") || control.matches(":disabled") || control.closest("[inert],[aria-disabled=true]")) return false;
+      if (!control?.matches("input[type=checkbox],input[type=radio]") || control.matches(":disabled") || control.closest("[inert],[aria-disabled=true]"))
+        return false;
     }
-    if (element2 instanceof HTMLInputElement && !["text", "search", "button", "submit", "checkbox", "radio"].includes(element2.type)) return false;
+    if (element2 instanceof HTMLInputElement && !["text", "search", "button", "submit", "checkbox", "radio"].includes(element2.type))
+      return false;
     const link = element2.closest("a[href]");
-    if (link && (!(link instanceof HTMLAnchorElement) || !/^https?:$/.test(link.protocol) || link.username || link.password)) return false;
+    if (link && (!(link instanceof HTMLAnchorElement) || !/^https?:$/.test(link.protocol) || link.username || link.password))
+      return false;
     if (element2 instanceof HTMLSelectElement && element2.multiple) return false;
     return !element2.matches('[autocomplete*="password" i],[autocomplete~="one-time-code" i],[autocomplete*="cc-" i]');
   };
@@ -377,7 +387,8 @@ function page(english, request) {
       busy
     };
   }
-  if (!previous || previous.signature !== signature || controls.some((node, i) => previous.nodes[i] !== node)) return false;
+  if (!previous || previous.signature !== signature || controls.some((node, i) => previous.nodes[i] !== node))
+    return false;
   const index = items.findIndex((_, i) => id + ":" + i === request.key);
   const element = controls[index];
   if (!element) return false;
@@ -420,7 +431,8 @@ function page(english, request) {
     if (unchanged()) element.dispatchEvent(new PointerEvent("click", pointer));
     return true;
   }
-  if (!(element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement && ["text", "search"].includes(element.type)) || element.readOnly) return false;
+  if (!(element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement && ["text", "search"].includes(element.type)) || element.readOnly)
+    return false;
   if (request.action.kind === "press") {
     delete scope[slot];
     const key = request.action.key;
@@ -452,15 +464,18 @@ var sequence = 0;
 async function inspect(view, scope = "", lifetime) {
   references.delete(view);
   const data = await view.executeJavaScript(pageScript());
-  if (data.blocked) throw new BrowserError(
-    "\u8BF7\u5728\u53F3\u4FA7\u680F\u624B\u52A8\u5B8C\u6210\u767B\u5F55\u6216\u9A8C\u8BC1\uFF0C\u518D\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167",
-    "Complete sign-in or verification in the sidebar, then take a new snapshot."
-  );
-  if (typeof data.text !== "string" || !Array.isArray(data.items)) throw new BrowserError("\u5FEB\u7167\u5F02\u5E38\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6", "Invalid snapshot. Take a new one.");
+  if (data.blocked)
+    throw new BrowserError(
+      "\u8BF7\u5728\u53F3\u4FA7\u680F\u624B\u52A8\u5B8C\u6210\u767B\u5F55\u6216\u9A8C\u8BC1\uFF0C\u518D\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167",
+      "Complete sign-in or verification in the sidebar, then take a new snapshot."
+    );
+  if (typeof data.text !== "string" || !Array.isArray(data.items))
+    throw new BrowserError("\u5FEB\u7167\u5F02\u5E38\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6", "Invalid snapshot. Take a new one.");
   const items = /* @__PURE__ */ new Map();
   let listing = "";
   for (const item of data.items.slice(0, 100)) {
-    if (typeof item.label !== "string" || typeof item.key !== "string") throw new BrowserError("\u5143\u7D20\u683C\u5F0F\u5F02\u5E38\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167", "Invalid control data. Take a new snapshot.");
+    if (typeof item.label !== "string" || typeof item.key !== "string")
+      throw new BrowserError("\u5143\u7D20\u683C\u5F0F\u5F02\u5E38\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167", "Invalid control data. Take a new snapshot.");
     const ref = "e" + ++sequence;
     const label = snapshotExcerpt(item.label, 500);
     const line = "[" + ref + "] " + label + "\n";
@@ -503,44 +518,60 @@ async function inspect(view, scope = "", lifetime) {
 async function readReady(view, scope, lifetime, signal, current) {
   for (const delay of [0, 500, 1500]) {
     signal.throwIfAborted();
-    if (delay) await new Promise((resolve, reject) => {
-      const abort = () => {
-        clearTimeout(timer);
-        reject(signal.reason);
-      };
-      const timer = setTimeout(() => {
-        signal.removeEventListener("abort", abort);
-        resolve();
-      }, delay);
-      signal.addEventListener("abort", abort, { once: true });
-    });
+    if (delay)
+      await new Promise((resolve, reject) => {
+        const abort = () => {
+          clearTimeout(timer);
+          reject(signal.reason);
+        };
+        const timer = setTimeout(() => {
+          signal.removeEventListener("abort", abort);
+          resolve();
+        }, delay);
+        signal.addEventListener("abort", abort, { once: true });
+      });
     signal.throwIfAborted();
     if (!current()) throw new BrowserError("\u9875\u9762\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167", "Page changed. Take a new snapshot.");
     const result = await inspect(view, scope, lifetime);
     signal.throwIfAborted();
     if (!result.busy) return result;
   }
-  throw new BrowserError("\u9875\u9762\u4ECD\u5728\u52A0\u8F7D\uFF0C\u8BF7\u7A0D\u540E\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167\uFF0C\u52FF\u91CD\u590D\u63D0\u4EA4", "Page still loading. Take another snapshot later without resubmitting.");
+  throw new BrowserError(
+    "\u9875\u9762\u4ECD\u5728\u52A0\u8F7D\uFF0C\u8BF7\u7A0D\u540E\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167\uFF0C\u52FF\u91CD\u590D\u63D0\u4EA4",
+    "Page still loading. Take another snapshot later without resubmitting."
+  );
 }
 function expired() {
-  return new BrowserError("\u5FEB\u7167\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5E76\u4F7F\u7528\u65B0\u7F16\u53F7", "Snapshot expired. Take a new snapshot and use the new ID.");
+  return new BrowserError(
+    "\u5FEB\u7167\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5E76\u4F7F\u7528\u65B0\u7F16\u53F7",
+    "Snapshot expired. Take a new snapshot and use the new ID."
+  );
 }
 function prepare(view, action, scope = "", signal = new AbortController().signal) {
   const origin = new URL(view.getURL()).origin;
   const valid = validate(action);
   if (valid.kind === "open") {
-    return { prompt: ui("\u6253\u5F00 ", "Open ") + valid.url + ui("\n\u5C06\u66FF\u6362\u5F53\u524D\u7F51\u9875\uFF0C\u672A\u4FDD\u5B58\u7684\u5185\u5BB9\u53EF\u80FD\u4E22\u5931\u3002", "\nThis replaces the current page. Unsaved changes may be lost."), run: async () => {
-      signal.throwIfAborted();
-      references.delete(view);
-      await view.loadURL(valid.url);
-    } };
+    return {
+      prompt: ui("\u6253\u5F00 ", "Open ") + valid.url + ui(
+        "\n\u5C06\u66FF\u6362\u5F53\u524D\u7F51\u9875\uFF0C\u672A\u4FDD\u5B58\u7684\u5185\u5BB9\u53EF\u80FD\u4E22\u5931\u3002",
+        "\nThis replaces the current page. Unsaved changes may be lost."
+      ),
+      run: async () => {
+        signal.throwIfAborted();
+        references.delete(view);
+        await view.loadURL(valid.url);
+      }
+    };
   }
   if (!("ref" in valid)) {
     const labels = {
       back: ui("\u540E\u9000", "Back"),
       forward: ui("\u524D\u8FDB", "Forward"),
       reload: ui("\u5237\u65B0", "Reload"),
-      screenshot: ui("\u622A\u53D6\u53EF\u89C1\u533A\u57DF\uFF0C\u4EC5\u5728\u672C\u5730\u9884\u89C8\uFF0C\u53EF\u4FDD\u5B58\u56FE\u7247", "Capture the visible area for local preview and optional saving"),
+      screenshot: ui(
+        "\u622A\u53D6\u53EF\u89C1\u533A\u57DF\uFF0C\u4EC5\u5728\u672C\u5730\u9884\u89C8\uFF0C\u53EF\u4FDD\u5B58\u56FE\u7247",
+        "Capture the visible area for local preview and optional saving"
+      ),
       scroll: valid.kind === "scroll" ? ui("\u5782\u76F4\u6EDA\u52A8 " + valid.pixels + " \u50CF\u7D20", "Scroll " + valid.pixels + " pixels") : "",
       wait: valid.kind === "wait" ? ui("\u7B49\u5F85 " + valid.ms + " \u6BEB\u79D2", "Wait " + valid.ms + " ms") : ""
     };
@@ -552,10 +583,14 @@ function prepare(view, action, scope = "", signal = new AbortController().signal
           case "wait":
             await new Promise((resolve, reject) => {
               const timer = setTimeout(resolve, valid.ms);
-              signal.addEventListener("abort", () => {
-                clearTimeout(timer);
-                reject(signal.reason);
-              }, { once: true });
+              signal.addEventListener(
+                "abort",
+                () => {
+                  clearTimeout(timer);
+                  reject(signal.reason);
+                },
+                { once: true }
+              );
             });
             return;
           case "scroll":
@@ -564,7 +599,8 @@ function prepare(view, action, scope = "", signal = new AbortController().signal
           case "screenshot": {
             const image = await view.capturePage();
             signal.throwIfAborted();
-            if (image.isEmpty()) throw new BrowserError("\u622A\u56FE\u4E3A\u7A7A\uFF0C\u8BF7\u786E\u8BA4\u7F51\u9875\u5DF2\u52A0\u8F7D", "Empty screenshot. Check that the page has loaded.");
+            if (image.isEmpty())
+              throw new BrowserError("\u622A\u56FE\u4E3A\u7A7A\uFF0C\u8BF7\u786E\u8BA4\u7F51\u9875\u5DF2\u52A0\u8F7D", "Empty screenshot. Check that the page has loaded.");
             return image.toDataURL();
           }
           case "back":
@@ -598,7 +634,10 @@ function prepare(view, action, scope = "", signal = new AbortController().signal
       else references.delete(view);
       if (await view.executeJavaScript(pageScript({ key: item.key, action: valid })) !== true) {
         references.delete(view);
-        throw new BrowserError("\u7F51\u9875\u6216\u5143\u7D20\u5DF2\u53D8\u5316\u6216\u4E0D\u53EF\u64CD\u4F5C\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167\u5E76\u6838\u5BF9\u7ED3\u679C", "Page or control changed or is unavailable. Take a new snapshot to check the result.");
+        throw new BrowserError(
+          "\u7F51\u9875\u6216\u5143\u7D20\u5DF2\u53D8\u5316\u6216\u4E0D\u53EF\u64CD\u4F5C\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167\u5E76\u6838\u5BF9\u7ED3\u679C",
+          "Page or control changed or is unavailable. Take a new snapshot to check the result."
+        );
       }
     }
   };
@@ -704,44 +743,50 @@ function previewImage(data, signal, guest) {
 // src/settings.ts
 function registerSettings(slots, preferences) {
   const name = "plugins.bundle.config";
-  slots.inject(name, () => slots.register({ name, key: "@jialehao/dsh-built-in-browser" }, function Settings() {
-    const { createElement: h, useId, useSyncExternalStore } = require("react");
-    const { Switch } = require("@deepseek-ai/dsh-client-ui-primitives/client");
-    const mode = useSyncExternalStore(preferences.subscribe, preferences.mode);
-    const descriptionId = useId();
-    const label = ui("\u81EA\u52A8\u6267\u884C\u6D4F\u89C8\u5668\u64CD\u4F5C\u5E76\u53D1\u9001\u7F51\u9875\u5185\u5BB9", "Automatically perform browser actions and send page content");
-    return h(
-      "section",
-      null,
-      h(
-        "div",
-        { style: { display: "flex", alignItems: "center", gap: 16, paddingBlock: 10 } },
+  slots.inject(
+    name,
+    () => slots.register({ name, key: "@jialehao/dsh-built-in-browser" }, function Settings() {
+      const { createElement: h, useId, useSyncExternalStore } = require("react");
+      const { Switch } = require("@deepseek-ai/dsh-client-ui-primitives/client");
+      const mode = useSyncExternalStore(preferences.subscribe, preferences.mode);
+      const descriptionId = useId();
+      const label = ui(
+        "\u81EA\u52A8\u6267\u884C\u6D4F\u89C8\u5668\u64CD\u4F5C\u5E76\u53D1\u9001\u7F51\u9875\u5185\u5BB9",
+        "Automatically perform browser actions and send page content"
+      );
+      return h(
+        "section",
+        null,
         h(
           "div",
-          { style: { flex: 1, minWidth: 0 } },
-          h("div", { style: { fontSize: 14, fontWeight: 500 } }, label),
+          { style: { display: "flex", alignItems: "center", gap: 16, paddingBlock: 10 } },
           h(
             "div",
-            { id: descriptionId, style: { marginTop: 4, fontSize: 12, opacity: 0.65, lineHeight: 1.6 } },
-            mode === "temporary" ? ui(
-              "\u4EC5\u4E34\u65F6\u6388\u6743\u7684\u4F1A\u8BDD\u5DF2\u5F00\u542F\u3002\u5173\u95ED\u5C06\u6E05\u9664\u672C\u7A97\u53E3\u7684\u4E34\u65F6\u6388\u6743\u3002",
-              "Only granted sessions are active. Turning this off clears all grants in this window. "
-            ) : "",
-            ui(
-              "\u5F00\u542F\u540E\uFF0C\u6D4F\u89C8\u5668\u4F1A\u81EA\u52A8\u6253\u5F00\u7F51\u9875\u3001\u8F93\u5165\u3001\u70B9\u51FB\uFF0C\u5E76\u5C06\u9875\u9762\u6B63\u6587\u548C\u63A7\u4EF6\u5217\u8868\u53D1\u9001\u7ED9\u6A21\u578B\u3002\u672C\u673A\u548C\u5185\u7F51\u9875\u9762\u9700\u53E6\u884C\u786E\u8BA4\u3002\u4EC5\u5728\u53EF\u4FE1\u9875\u9762\u4F7F\u7528\u3002",
-              "Automatically opens pages, types, clicks and sends page text and controls to the model. Local and intranet pages require separate approval. Use only on trusted pages."
+            { style: { flex: 1, minWidth: 0 } },
+            h("div", { style: { fontSize: 14, fontWeight: 500 } }, label),
+            h(
+              "div",
+              { id: descriptionId, style: { marginTop: 4, fontSize: 12, opacity: 0.65, lineHeight: 1.6 } },
+              mode === "temporary" ? ui(
+                "\u4EC5\u4E34\u65F6\u6388\u6743\u7684\u4F1A\u8BDD\u5DF2\u5F00\u542F\u3002\u5173\u95ED\u5C06\u6E05\u9664\u672C\u7A97\u53E3\u7684\u4E34\u65F6\u6388\u6743\u3002",
+                "Only granted sessions are active. Turning this off clears all grants in this window. "
+              ) : "",
+              ui(
+                "\u5F00\u542F\u540E\uFF0C\u6D4F\u89C8\u5668\u4F1A\u81EA\u52A8\u6253\u5F00\u7F51\u9875\u3001\u8F93\u5165\u3001\u70B9\u51FB\uFF0C\u5E76\u5C06\u9875\u9762\u6B63\u6587\u548C\u63A7\u4EF6\u5217\u8868\u53D1\u9001\u7ED9\u6A21\u578B\u3002\u672C\u673A\u548C\u5185\u7F51\u9875\u9762\u9700\u53E6\u884C\u786E\u8BA4\u3002\u4EC5\u5728\u53EF\u4FE1\u9875\u9762\u4F7F\u7528\u3002",
+                "Automatically opens pages, types, clicks and sends page text and controls to the model. Local and intranet pages require separate approval. Use only on trusted pages."
+              )
             )
-          )
-        ),
-        h(Switch, {
-          checked: mode !== "manual",
-          label,
-          describedBy: descriptionId,
-          onChange: (next) => preferences.setDefault(next)
-        })
-      )
-    );
-  }));
+          ),
+          h(Switch, {
+            checked: mode !== "manual",
+            label,
+            describedBy: descriptionId,
+            onChange: (next) => preferences.setDefault(next)
+          })
+        )
+      );
+    })
+  );
 }
 
 // src/client.ts
@@ -781,10 +826,16 @@ function cancellable(signal, start) {
 }
 async function openTab(request, sidebar, address) {
   const url = validateURL(address);
-  const consent = await request.approve(ui("\u5728\u65B0\u5185\u7F6E\u6807\u7B7E\u9875\u6253\u5F00 ", "Open in a new sidebar tab ") + url, isPrivateHost(url));
+  const consent = await request.approve(
+    ui("\u5728\u65B0\u5185\u7F6E\u6807\u7B7E\u9875\u6253\u5F00 ", "Open in a new sidebar tab ") + url,
+    isPrivateHost(url)
+  );
   if (consent === null || !request.visible()) return null;
   sidebar.openTab("browser", { params: { url } });
-  return ui("\u5DF2\u8BF7\u6C42\u6253\u5F00\u5185\u7F6E\u6807\u7B7E\u9875\uFF0C\u8BF7\u8BFB\u53D6\u5FEB\u7167\u786E\u8BA4\u52A0\u8F7D\u7ED3\u679C", "Requested a new sidebar tab. Take a snapshot to verify loading.");
+  return ui(
+    "\u5DF2\u8BF7\u6C42\u6253\u5F00\u5185\u7F6E\u6807\u7B7E\u9875\uFF0C\u8BF7\u8BFB\u53D6\u5FEB\u7167\u786E\u8BA4\u52A0\u8F7D\u7ED3\u679C",
+    "Requested a new sidebar tab. Take a snapshot to verify loading."
+  );
 }
 var navigation = /* @__PURE__ */ new Set(["open", "back", "forward", "reload"]);
 var oneTime = /* @__PURE__ */ new Set([...navigation, "select", "hover", "press", "screenshot"]);
@@ -799,7 +850,8 @@ async function act(request, target, scope, action, beginNavigation) {
   paused.delete(view);
   const result = await cancellable(signal, operation.run);
   if (action.kind === "screenshot") {
-    if (typeof result !== "string" || !result.startsWith("data:image/png;base64,") || !request.visible() || !await request.active() || !request.visible()) return null;
+    if (typeof result !== "string" || !result.startsWith("data:image/png;base64,") || !request.visible() || !await request.active() || !request.visible())
+      return null;
     await previewImage(result, signal, view);
     return request.visible() ? ui("\u5DF2\u5728\u672C\u5730\u9884\u89C8\u622A\u56FE\uFF0C\u56FE\u7247\u672A\u53D1\u9001\u7ED9\u6A21\u578B", "Previewed locally. No image was sent to the model.") : null;
   }
@@ -853,7 +905,13 @@ function dispatch(request, sidebar, action) {
 }
 function failure(error, action) {
   if (error instanceof BrowserError) return error.message;
-  return action ? ui("\u64CD\u4F5C\u672A\u80FD\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u53F3\u4FA7\u680F\u548C\u5BBF\u4E3B\u7248\u672C\uFF0C\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167\u540E\u6838\u5B9E\u7ED3\u679C", "Check the sidebar and desktop version. Take a new snapshot before retrying.") : ui("\u5FEB\u7167\u4E0D\u53EF\u7528\uFF0C\u8BF7\u786E\u8BA4\u5F53\u524D\u4F1A\u8BDD\u53F3\u4FA7\u680F\u53EA\u6709\u4E00\u4E2A\u5DF2\u52A0\u8F7D\u7684\u7F51\u9875", "Snapshot unavailable. Keep one loaded page visible in the current sidebar.");
+  return action ? ui(
+    "\u64CD\u4F5C\u672A\u80FD\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u53F3\u4FA7\u680F\u548C\u5BBF\u4E3B\u7248\u672C\uFF0C\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167\u540E\u6838\u5B9E\u7ED3\u679C",
+    "Check the sidebar and desktop version. Take a new snapshot before retrying."
+  ) : ui(
+    "\u5FEB\u7167\u4E0D\u53EF\u7528\uFF0C\u8BF7\u786E\u8BA4\u5F53\u524D\u4F1A\u8BDD\u53F3\u4FA7\u680F\u53EA\u6709\u4E00\u4E2A\u5DF2\u52A0\u8F7D\u7684\u7F51\u9875",
+    "Snapshot unavailable. Keep one loaded page visible in the current sidebar."
+  );
 }
 function apply(ctx) {
   const desktop = window.dshDesktop;
@@ -888,7 +946,12 @@ function apply(ctx) {
       const timeout = setTimeout(abort, 5e3);
       lifetime.addEventListener("abort", abort, { once: true });
       try {
-        const result = await connection.rpc.call("/dsh-built-in-browser-v1", method, { ...payload, locale: language() }, controller.signal);
+        const result = await connection.rpc.call(
+          "/dsh-built-in-browser-v1",
+          method,
+          { ...payload, locale: language() },
+          controller.signal
+        );
         if (!result.ok) throw new Error(result.error.message);
         return result.value;
       } finally {
@@ -948,7 +1011,10 @@ function apply(ctx) {
         clearTimeout(deadline);
         if (signal.reason === expired2) {
           failed = true;
-          text = ui("\u5185\u7F6E\u6D4F\u89C8\u5668\u8BF7\u6C42\u8D85\u65F6\uFF0C\u8BF7\u5148\u6838\u5BF9\u9875\u9762\u72B6\u6001\uFF0C\u52FF\u91CD\u590D\u63D0\u4EA4", "Request timed out. Check the page before trying again.");
+          text = ui(
+            "\u5185\u7F6E\u6D4F\u89C8\u5668\u8BF7\u6C42\u8D85\u65F6\uFF0C\u8BF7\u5148\u6838\u5BF9\u9875\u9762\u72B6\u6001\uFF0C\u52FF\u91CD\u590D\u63D0\u4EA4",
+            "Request timed out. Check the page before trying again."
+          );
         }
         request.cancel();
         if (!lifetime.aborted) await call("reply", { session, id, text, failed });

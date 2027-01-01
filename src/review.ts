@@ -31,7 +31,8 @@ export async function review(text: string, options: ReviewOptions): Promise<Cons
   signal.throwIfAborted()
   preferences.refresh()
   const locked = oneTime || needsReview(permission, text)
-  const automatic = privatePage ? preferences.trustsPrivatePages(sessionKey)
+  const automatic = privatePage
+    ? preferences.trustsPrivatePages(sessionKey)
     : preferences.enabled(sessionKey, hasMaskedEmail(text))
   if (!locked && automatic) return { text, grant: false }
 
@@ -40,8 +41,10 @@ export async function review(text: string, options: ReviewOptions): Promise<Cons
   const label = document.createElement('p')
   label.textContent = action
     ? ui('允许在当前 DSH 右侧栏执行以下操作吗？', 'Allow this action in the current DSH sidebar?')
-    : ui('允许将以下网页文字发送给当前 DSH 会话的模型吗？请先删除敏感内容。',
-      'Send this page text to the model in the current DSH session? Remove any sensitive information first.')
+    : ui(
+        '允许将以下网页文字发送给当前 DSH 会话的模型吗？请先删除敏感内容。',
+        'Send this page text to the model in the current DSH session? Remove any sensitive information first.',
+      )
   if (origin) label.textContent += ' ' + origin
   const preview = document.createElement('textarea')
   preview.readOnly = action
@@ -58,11 +61,15 @@ export async function review(text: string, options: ReviewOptions): Promise<Cons
   if (!locked) {
     allow.textContent = ui('本会话自动执行并发送', 'Allow automatic actions and sending for this session')
     const note = document.createElement('p')
-    note.textContent = privatePage ? ui(
-      '本机或内网页面需要确认。授权后，本窗口当前会话也会自动操作其他本机和内网页面，并向模型发送正文和控件列表。可在插件设置中关闭。',
-      'This session in this window will also act on other local and intranet pages and send their text and controls to the model. Revoke in plugin settings.')
-      : ui('授权后，本窗口当前会话会自动操作网页，并向模型发送正文和控件列表，可能包含私密内容。可在插件设置中关闭。',
-        'This session in this window will automatically act on pages and send their text and controls to the model. This may include private data. Revoke in plugin settings.')
+    note.textContent = privatePage
+      ? ui(
+          '本机或内网页面需要确认。授权后，本窗口当前会话也会自动操作其他本机和内网页面，并向模型发送正文和控件列表。可在插件设置中关闭。',
+          'This session in this window will also act on other local and intranet pages and send their text and controls to the model. Revoke in plugin settings.',
+        )
+      : ui(
+          '授权后，本窗口当前会话会自动操作网页，并向模型发送正文和控件列表，可能包含私密内容。可在插件设置中关闭。',
+          'This session in this window will automatically act on pages and send their text and controls to the model. This may include private data. Revoke in plugin settings.',
+        )
     dialog.append(note, allow)
   }
   return new Promise<Consent | null>(resolve => {

@@ -29,9 +29,11 @@ export class Preferences {
     listeners = new Set();
     subscribe = (listener) => {
         this.listeners.add(listener);
-        return () => { this.listeners.delete(listener); };
+        return () => {
+            this.listeners.delete(listener);
+        };
     };
-    mode = () => this.automatic ? 'automatic' : this.sessions.size ? 'temporary' : 'manual';
+    mode = () => (this.automatic ? 'automatic' : this.sessions.size ? 'temporary' : 'manual');
     constructor() {
         const stored = readStoredDefault();
         if (stored !== undefined)

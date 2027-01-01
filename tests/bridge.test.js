@@ -7,19 +7,29 @@ import { apply } from '../dist/index.js'
 function setup(profile = 'desktop') {
   let handle, dispose
   const tools = new Map()
-  const rpc = { handle(channel, fn) {
-    assert.equal(channel, '/dsh-built-in-browser-v1')
-    handle = fn
-  } }
+  const rpc = {
+    handle(channel, fn) {
+      assert.equal(channel, '/dsh-built-in-browser-v1')
+      handle = fn
+    },
+  }
   apply({
-    get: name => name === 'profileContext' ? { name: profile } : { rpc },
-    tools: { register(value) { tools.set(value.name, value) } },
-    effect(init) { dispose = init() },
+    get: name => (name === 'profileContext' ? { name: profile } : { rpc }),
+    tools: {
+      register(value) {
+        tools.set(value.name, value)
+      },
+    },
+    effect(init) {
+      dispose = init()
+    },
   })
   const controller = new AbortController()
-  const run = (name = 'browser_snapshot', args = {}) => tools.get(name).execute(args, {
-    agent: { session: { id: 's1' } }, signal: controller.signal,
-  })
+  const run = (name = 'browser_snapshot', args = {}) =>
+    tools.get(name).execute(args, {
+      agent: { session: { id: 's1' } },
+      signal: controller.signal,
+    })
   const call = (method, body = {}, kind = 'owner', peerId = 'local') =>
     handle(method, { session: 's1', ...body }, new AbortController().signal, { id: peerId, principal: { kind } })
   return { run, call, dispose, controller, tools, handle }
@@ -85,93 +95,125 @@ for (const action of ['cancel', 'dispose']) {
 test('all thirteen tools register through the host', () => {
   const { tools, dispose } = setup()
   for (const tool of tools.values()) assert.equal(tool.timeoutMs, 35000)
-  assert.deepEqual([...tools.keys()].sort(), 'back click forward hover open press reload screenshot scroll select snapshot type wait'.split(' ').map(name => 'browser_' + name))
+  assert.deepEqual(
+    [...tools.keys()].sort(),
+    'back click forward hover open press reload screenshot scroll select snapshot type wait'
+      .split(' ')
+      .map(name => 'browser_' + name),
+  )
   dispose()
 })
 
-for (const [manual, name, timeout = false] of [[true, 'browser_snapshot'], [false, 'browser_snapshot'], [false, 'browser_screenshot'], [false, 'browser_wait'], [false, 'browser_screenshot', true]])
-test('packaged desktop client ' + name + ', manual=' + manual + ', timeout=' + timeout, async t => {
-  const { run, call, dispose } = setup()
-  t.after(dispose)
-  const { window } = new JSDOM(`
+for (const [manual, name, timeout = false] of [
+  [true, 'browser_snapshot'],
+  [false, 'browser_snapshot'],
+  [false, 'browser_screenshot'],
+  [false, 'browser_wait'],
+  [false, 'browser_screenshot', true],
+])
+  test('packaged desktop client ' + name + ', manual=' + manual + ', timeout=' + timeout, async t => {
+    const { run, call, dispose } = setup()
+    t.after(dispose)
+    const { window } = new JSDOM(
+      `
     <div data-sidebar-right-session="s1" data-sidebar-right-open data-sidebar-right-panel>
       <div data-sidebar-right-tab="one">
         <webview data-sidebar-browser-frame="webview" name="${crypto.randomUUID()}"
           partition="dsh-sidebar-browser-${crypto.randomUUID()}"></webview>
       </div>
-    </div>`, { url: 'https://example.test', runScripts: 'outside-only', pretendToBeVisual: true })
-  t.after(() => window.close())
-  if (manual) window.localStorage.setItem('dsh-built-in-browser.auto.enabled', 'false')
-  window.document.hasFocus = () => true
-  window.HTMLElement.prototype.checkVisibility = () => true
-  window.HTMLDialogElement.prototype.showModal = function () {
-    this.setAttribute('open', '')
-  }
-  const guest = window.document.querySelector('webview')
-  const guestSignals = []
-  const listen = guest.addEventListener.bind(guest)
-  guest.addEventListener = (name, callback, options) => {
-    if (options?.signal) guestSignals.push(options.signal)
-    listen(name, callback, options)
-  }
-  guest.getURL = () => 'https://example.org'
-  guest.executeJavaScript = async () => ({ items: [], text: 'private sample' })
-  let client
-  window.__ModuleLoader__ = { load({ factory }) { client = factory() } }
-  window.eval(readFileSync('dist/client.js', 'utf8'))
-  window.dshDesktop = { protocolVersion: 1, browser: {} }
-  let expire
-  const schedule = window.setTimeout.bind(window)
-  if (timeout) window.setTimeout = (fn, ms, ...args) => {
-    if (ms !== 29000) return schedule(fn, ms, ...args)
-    expire = fn
-    return -1
-  }
-  let captures = 0
-  guest.capturePage = () => { captures++ }
-  const pending = run(name, { ms: 10000 })
-  const connection = {
-    state: { getSnapshot: () => 'connected' },
-    rpc: { call: (path, method, payload) => { assert.equal(path, '/dsh-built-in-browser-v1'); return call(method, payload) } },
-  }
-  const list = {
-    getSnapshot: () => ({ phase: 'ready', items: [] }),
-    subscribe: () => () => {},
-  }
-  let stopClient
-  client.apply({
-    get: name => name === 'connection' ? connection : { list, mounted: list, inject() {}, commandTarget: () => ({ sessionId: 's1' }) },
-    effect(init) { stopClient = init(); t.after(stopClient) },
-  })
-  await new Promise(resolve => setImmediate(resolve))
-  if (name === 'browser_screenshot') {
-    assert.match(window.document.querySelector('dialog[open] textarea').value, /仅在本地/)
-    assert.equal(window.document.querySelectorAll('dialog button').length, 2)
-    if (timeout) expire()
-    else window.document.querySelector('dialog button').click()
-    await assert.rejects(pending, timeout ? /请求超时/ : /用户取消/)
-    assert.equal(captures, 0)
-    return
-  }
-  if (name === 'browser_wait') {
-    guest.dispatchEvent(new window.Event('focus'))
+    </div>`,
+      { url: 'https://example.test', runScripts: 'outside-only', pretendToBeVisual: true },
+    )
+    t.after(() => window.close())
+    if (manual) window.localStorage.setItem('dsh-built-in-browser.auto.enabled', 'false')
+    window.document.hasFocus = () => true
+    window.HTMLElement.prototype.checkVisibility = () => true
+    window.HTMLDialogElement.prototype.showModal = function () {
+      this.setAttribute('open', '')
+    }
+    const guest = window.document.querySelector('webview')
+    const guestSignals = []
+    const listen = guest.addEventListener.bind(guest)
+    guest.addEventListener = (name, callback, options) => {
+      if (options?.signal) guestSignals.push(options.signal)
+      listen(name, callback, options)
+    }
+    guest.getURL = () => 'https://example.org'
+    guest.executeJavaScript = async () => ({ items: [], text: 'private sample' })
+    let client
+    window.__ModuleLoader__ = {
+      load({ factory }) {
+        client = factory()
+      },
+    }
+    window.eval(readFileSync('dist/client.js', 'utf8'))
+    window.dshDesktop = { protocolVersion: 1, browser: {} }
+    let expire
+    const schedule = window.setTimeout.bind(window)
+    if (timeout)
+      window.setTimeout = (fn, ms, ...args) => {
+        if (ms !== 29000) return schedule(fn, ms, ...args)
+        expire = fn
+        return -1
+      }
+    let captures = 0
+    guest.capturePage = () => {
+      captures++
+    }
+    const pending = run(name, { ms: 10000 })
+    const connection = {
+      state: { getSnapshot: () => 'connected' },
+      rpc: {
+        call: (path, method, payload) => {
+          assert.equal(path, '/dsh-built-in-browser-v1')
+          return call(method, payload)
+        },
+      },
+    }
+    const list = {
+      getSnapshot: () => ({ phase: 'ready', items: [] }),
+      subscribe: () => () => {},
+    }
+    let stopClient
+    client.apply({
+      get: name =>
+        name === 'connection'
+          ? connection
+          : { list, mounted: list, inject() {}, commandTarget: () => ({ sessionId: 's1' }) },
+      effect(init) {
+        stopClient = init()
+        t.after(stopClient)
+      },
+    })
+    await new Promise(resolve => setImmediate(resolve))
+    if (name === 'browser_screenshot') {
+      assert.match(window.document.querySelector('dialog[open] textarea').value, /仅在本地/)
+      assert.equal(window.document.querySelectorAll('dialog button').length, 2)
+      if (timeout) expire()
+      else window.document.querySelector('dialog button').click()
+      await assert.rejects(pending, timeout ? /请求超时/ : /用户取消/)
+      assert.equal(captures, 0)
+      return
+    }
+    if (name === 'browser_wait') {
+      guest.dispatchEvent(new window.Event('focus'))
+      await assert.rejects(pending, /用户取消/)
+      return
+    }
+    if (!manual) {
+      assert.equal(window.document.querySelector('dialog'), null)
+      assert.equal(await pending, 'private sample')
+      stopClient()
+      // jsdom's EventTarget is not a Node EventTarget. Verify via the registered signals.
+      for (const signal of guestSignals) assert.equal(signal.aborted, true)
+      assert.ok(guestSignals.length > 0)
+      return
+    }
+    assert.equal(window.document.querySelector('dialog[open] textarea')?.value, 'private sample')
+    window.document.querySelector('dialog button').click()
     await assert.rejects(pending, /用户取消/)
-    return
-  }
-  if (!manual) {
     assert.equal(window.document.querySelector('dialog'), null)
-    assert.equal(await pending, 'private sample')
-    stopClient()
-    // jsdom's EventTarget is not a Node EventTarget. Verify via the registered signals.
-    for (const signal of guestSignals) assert.equal(signal.aborted, true)
-    assert.ok(guestSignals.length > 0)
-    return
-  }
-  assert.equal(window.document.querySelector('dialog[open] textarea')?.value, 'private sample')
-  window.document.querySelector('dialog button').click()
-  await assert.rejects(pending, /用户取消/)
-  assert.equal(window.document.querySelector('dialog'), null)
-})
+  })
 
 test('timeout clears the claim and permits a fresh request', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
@@ -200,7 +242,7 @@ test('unclaimed actions cannot dispatch on return after switch or inactivity', a
   assert.equal((await call('poll')).value, null)
 })
 
-const waitFor = async (condition) => {
+const waitFor = async condition => {
   for (let i = 0; i < 400 && !condition(); i++) await new Promise(resolve => setTimeout(resolve, 10))
   assert.ok(condition(), 'condition not met in time')
 }
@@ -209,13 +251,16 @@ const waitFor = async (condition) => {
 async function clientFixture(t, url, timers) {
   const { run, call, dispose } = setup()
   t.after(dispose)
-  const { window } = new JSDOM(`
+  const { window } = new JSDOM(
+    `
     <div data-sidebar-right-session="s1" data-sidebar-right-open data-sidebar-right-panel>
       <div data-sidebar-right-tab="one">
         <webview data-sidebar-browser-frame="webview" name="${crypto.randomUUID()}" tabindex="0"
           partition="dsh-sidebar-browser-${crypto.randomUUID()}"></webview>
       </div>
-    </div>`, { url: 'https://example.test', runScripts: 'outside-only', pretendToBeVisual: true })
+    </div>`,
+    { url: 'https://example.test', runScripts: 'outside-only', pretendToBeVisual: true },
+  )
   t.after(() => window.close())
   window.document.hasFocus = () => true
   window.HTMLElement.prototype.checkVisibility = () => true
@@ -237,49 +282,96 @@ async function clientFixture(t, url, timers) {
   guest.getURL = () => url
   guest.executeJavaScript = async () => ({ items: [], text: 'private sample' })
   let client
-  window.__ModuleLoader__ = { load({ factory }) { client = factory() } }
+  window.__ModuleLoader__ = {
+    load({ factory }) {
+      client = factory()
+    },
+  }
   window.eval(readFileSync('dist/client.js', 'utf8'))
   window.dshDesktop = { protocolVersion: 1, browser: {} }
   const connection = {
     state: { getSnapshot: () => 'connected' },
-    rpc: { call: (path, method, payload) => { assert.equal(path, '/dsh-built-in-browser-v1'); return call(method, payload) } },
+    rpc: {
+      call: (path, method, payload) => {
+        assert.equal(path, '/dsh-built-in-browser-v1')
+        return call(method, payload)
+      },
+    },
   }
   const workspaces = []
   const changes = new Set()
-  const list = { getSnapshot: () => ({ phase: 'ready', items: workspaces }), subscribe(fn) {
-    changes.add(fn)
-    return () => changes.delete(fn)
-  } }
+  const list = {
+    getSnapshot: () => ({ phase: 'ready', items: workspaces }),
+    subscribe(fn) {
+      changes.add(fn)
+      return () => changes.delete(fn)
+    },
+  }
   const tabs = [{ sessionId: 's1', kind: 'browser' }]
   const opened = []
   const mounted = new Set()
   const sidebar = {
-    mounted: { subscribe(fn) { mounted.add(fn); return () => mounted.delete(fn) } },
-    switchTo(session) { sidebar.session = session; for (const fn of mounted) fn() },
+    mounted: {
+      subscribe(fn) {
+        mounted.add(fn)
+        return () => mounted.delete(fn)
+      },
+    },
+    switchTo(session) {
+      sidebar.session = session
+      for (const fn of mounted) fn()
+    },
     session: 's1',
     commandTarget: () => ({ sessionId: sidebar.session }),
     openTabs: { getSnapshot: () => tabs },
-    openTab(kind, { params }) { opened.push([kind, params.url]) },
+    openTab(kind, { params }) {
+      opened.push([kind, params.url])
+    },
   }
   const services = { connection, workspaces: { list }, sidebarRight: sidebar, slots: { inject() {} } }
   let stopClient
   client.apply({
     get: name => services[name],
-    effect(init) { stopClient = init(); t.after(stopClient) },
+    effect(init) {
+      stopClient = init()
+      t.after(stopClient)
+    },
   })
   await new Promise(resolve => setImmediate(resolve))
   const open = () => window.document.querySelector('dialog[open]')
   const buttons = () => [...open().querySelectorAll('button')]
   // jsdom cannot mark a dispatched event trusted; call the handlers the way a click would.
-  const press = label => buttons().find(button => button.textContent === label).onclick({ isTrusted: true })
-  return { window, guest, run, shown, open, buttons, press, tabs, opened, sidebar, workspaces, stopClient, dispose, changes, connection, mounted }
+  const press = label =>
+    buttons()
+      .find(button => button.textContent === label)
+      .onclick({ isTrusted: true })
+  return {
+    window,
+    guest,
+    run,
+    shown,
+    open,
+    buttons,
+    press,
+    tabs,
+    opened,
+    sidebar,
+    workspaces,
+    stopClient,
+    dispose,
+    changes,
+    connection,
+    mounted,
+  }
 }
 
 test('duplicate workspace ownership prevents a claim and cancels an outstanding approval', async t => {
   const { guest, run, open, workspaces, changes } = await clientFixture(t, 'http://localhost/')
   workspaces.push({ path: '/first', sessionIds: ['s1'] }, { path: '/second', sessionIds: ['s1'] })
   let executions = 0
-  guest.executeJavaScript = async () => { executions++ }
+  guest.executeJavaScript = async () => {
+    executions++
+  }
   const scroll = () => run('browser_scroll', { pixels: 25 })
   await assert.rejects(scroll(), /多个工作区/)
   assert.equal(open(), null)
@@ -311,8 +403,13 @@ test('a brief switch away cancels confirmation immediately even when the session
 test('idle polling backs off, wakes on focus, and clears each RPC deadline on completion or disposal', async t => {
   const pending = new Map()
   const timers = {
-    setTimeout(fn, ms) { pending.set(fn, ms); return fn },
-    clearTimeout(id) { pending.delete(id) },
+    setTimeout(fn, ms) {
+      pending.set(fn, ms)
+      return fn
+    },
+    clearTimeout(id) {
+      pending.delete(id)
+    },
   }
   const { window, connection, run, stopClient } = await clientFixture(t, 'https://example.org/', timers)
   const advance = async ms => {
@@ -330,10 +427,11 @@ test('idle polling backs off, wakes on focus, and clears each RPC deadline on co
   await advance(0)
   assert.equal(await request, 'private sample')
   let signal
-  connection.rpc.call = (_path, _method, _payload, current) => new Promise((_, reject) => {
-    signal = current
-    signal.addEventListener('abort', () => reject(signal.reason))
-  })
+  connection.rpc.call = (_path, _method, _payload, current) =>
+    new Promise((_, reject) => {
+      signal = current
+      signal.addEventListener('abort', () => reject(signal.reason))
+    })
   await advance(1000)
   window.dispatchEvent(new window.Event('focus'))
   assert.deepEqual([...pending.values()], [5000])
@@ -350,7 +448,9 @@ test('idle polling backs off, wakes on focus, and clears each RPC deadline on co
 test('disabling during confirmation closes the dialog and leaves the guest intact', async t => {
   const { guest, run, open, stopClient, dispose } = await clientFixture(t, 'http://localhost/')
   let loads = 0
-  guest.loadURL = () => { loads++ }
+  guest.loadURL = () => {
+    loads++
+  }
   const pending = run('browser_open', { url: 'https://example.net/' })
   await waitFor(open)
   stopClient()
@@ -366,7 +466,10 @@ test('a private host gates automatic snapshots until the session is trusted', as
   const first = run()
   await waitFor(open)
   assert.equal(open().querySelector('textarea').value, 'private sample')
-  assert.deepEqual(buttons().map(button => button.textContent), ['取消', '发送预览内容', '本会话自动执行并发送'])
+  assert.deepEqual(
+    buttons().map(button => button.textContent),
+    ['取消', '发送预览内容', '本会话自动执行并发送'],
+  )
   assert.match(open().querySelectorAll('p')[1].textContent, /本机或内网/)
   press('本会话自动执行并发送')
   assert.equal(await first, 'private sample')
@@ -396,7 +499,9 @@ test('masked contact details allow an explicit grant, credentials still require 
 test('replacing a loaded page always requires confirmation, including on a public host', async t => {
   const { guest, run, shown, open, press } = await clientFixture(t, 'https://example.org/')
   const loaded = []
-  guest.loadURL = async url => { loaded.push(url) }
+  guest.loadURL = async url => {
+    loaded.push(url)
+  }
   const gated = run('browser_open', { url: 'http://192.168.1.5/admin' })
   await waitFor(open)
   assert.match(open().querySelector('textarea').value, /打开 http:\/\/192\.168\.1\.5\/admin/)
@@ -447,12 +552,19 @@ test('English desktop dialogs follow the host language, and screenshots stay loc
 test('English control states and privacy notices follow the desktop, even on a Chinese page', async t => {
   const { guest, window, run, open, buttons, press } = await clientFixture(t, 'https://example.org/')
   window.document.documentElement.lang = 'en-US'
-  const page = new JSDOM(`<html lang="zh"><body>
+  const page = new JSDOM(
+    `<html lang="zh"><body>
     <select><option>One</option><option disabled>Two</option></select>
-    <input type="checkbox" checked>user@example.org</body></html>`, { runScripts: 'outside-only' }).window
+    <input type="checkbox" checked>user@example.org</body></html>`,
+    { runScripts: 'outside-only' },
+  ).window
   t.after(() => page.close())
   page.HTMLElement.prototype.checkVisibility = () => true
-  Object.defineProperty(page.HTMLElement.prototype, 'innerText', { get() { return this.textContent } })
+  Object.defineProperty(page.HTMLElement.prototype, 'innerText', {
+    get() {
+      return this.textContent
+    },
+  })
   guest.executeJavaScript = async script => page.eval(script)
   const first = run()
   await waitFor(open)
@@ -488,7 +600,9 @@ test('actions report safe recovery advice without exposing raw guest errors', as
   guest.getURL = () => 'about:blank'
   await assert.rejects(scroll(), /HTTP\(S\)/)
   guest.getURL = () => 'https://example.org/'
-  guest.executeJavaScript = async () => { throw new Error('confidential guest failure') }
+  guest.executeJavaScript = async () => {
+    throw new Error('confidential guest failure')
+  }
   await assert.rejects(scroll(), error => !/confidential/.test(error.message) && /核实结果/.test(error.message))
   guest.setAttribute('partition', 'other')
   await assert.rejects(scroll(), /核对 DSH 版本/)
@@ -497,7 +611,9 @@ test('actions report safe recovery advice without exposing raw guest errors', as
 test('a same-URL reload during approval cancels replacement of the current page', async t => {
   const { guest, window, run, open } = await clientFixture(t, 'https://example.org/')
   let loaded = false
-  guest.loadURL = () => { loaded = true }
+  guest.loadURL = () => {
+    loaded = true
+  }
   const pending = run('browser_open', { url: 'https://example.net/' })
   await waitFor(open)
   guest.dispatchEvent(new window.Event('did-start-navigation'))
@@ -524,7 +640,8 @@ test('public manual grants cannot silently follow a private link', async t => {
   const { guest, window, run, open, press } = await clientFixture(t, 'https://example.org/')
   window.localStorage.setItem('dsh-built-in-browser.auto.enabled', 'false')
   guest.executeJavaScript = async () => ({
-    items: [{ key: 'id:1', label: 'a View', destination: 'http://localhost:3000' }], text: 'Article',
+    items: [{ key: 'id:1', label: 'a View', destination: 'http://localhost:3000' }],
+    text: 'Article',
   })
   const first = run()
   await waitFor(open)
@@ -563,7 +680,9 @@ test('private operations need consent and do not inherit grants across workspace
   const { guest, run, open, press, workspaces } = await clientFixture(t, 'http://intranet/')
   workspaces.push({ path: '/first', sessionIds: ['s1'] })
   let scrolls = 0
-  guest.executeJavaScript = async () => { scrolls++ }
+  guest.executeJavaScript = async () => {
+    scrolls++
+  }
   const scroll = () => run('browser_scroll', { pixels: 25 })
   const first = scroll()
   await waitFor(open)
@@ -604,11 +723,16 @@ for (const manual of [true, false]) {
     const { guest, window, tabs, opened, run, shown, open, press } = await clientFixture(t, url)
     if (manual) window.localStorage.setItem('dsh-built-in-browser.auto.enabled', 'false')
     const page = new JSDOM('<main><input type="search" placeholder="Query"><button>Search</button></main>', {
-      url, runScripts: 'outside-only',
+      url,
+      runScripts: 'outside-only',
     }).window
     t.after(() => page.close())
     page.HTMLElement.prototype.checkVisibility = () => true
-    Object.defineProperty(page.HTMLElement.prototype, 'innerText', { get() { return this.textContent } })
+    Object.defineProperty(page.HTMLElement.prototype, 'innerText', {
+      get() {
+        return this.textContent
+      },
+    })
     const main = page.document.querySelector('main')
     let clicks = 0
     main.querySelector('button').onclick = () => {

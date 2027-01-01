@@ -10,9 +10,10 @@ export function locate(root, session) {
         const owner = view.closest('[data-sidebar-right-session]');
         // Floating panes remain visible when the docked column is collapsed.
         const exposed = owner?.hasAttribute('data-sidebar-right-open') || view.closest('[data-dockkit-float]') !== null;
-        return owner?.dataset.sidebarRightSession === session && exposed &&
+        return (owner?.dataset.sidebarRightSession === session &&
+            exposed &&
             !view.closest('[hidden], [aria-hidden="true"]') &&
-            view.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+            view.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
     });
     if (!session || matches.length !== 1)
         throw new BrowserError('需要当前会话中唯一可见的内置浏览器，请在右侧栏只显示一个网页', 'Show exactly one browser page in the current session’s sidebar.');
@@ -20,8 +21,11 @@ export function locate(root, session) {
     const lease = view.getAttribute('name') ?? '';
     const partition = view.getAttribute('partition') ?? '';
     const prefix = 'dsh-sidebar-browser-';
-    if (!uuid.test(lease) || !partition.startsWith(prefix) || !uuid.test(partition.slice(prefix.length)) ||
-        typeof view.getURL !== 'function' || typeof view.executeJavaScript !== 'function') {
+    if (!uuid.test(lease) ||
+        !partition.startsWith(prefix) ||
+        !uuid.test(partition.slice(prefix.length)) ||
+        typeof view.getURL !== 'function' ||
+        typeof view.executeJavaScript !== 'function') {
         throw new BrowserError('内置浏览器标识或接口不匹配，请核对 DSH 版本并重新打开网页', 'Incompatible sidebar browser. Check the DSH version and reopen the page.');
     }
     const url = view.getURL();
@@ -34,7 +38,9 @@ export function sidebarReader(root, read) {
         signal.throwIfAborted();
         const before = locate(root, session);
         let changed = false;
-        const invalidate = () => { changed = true; };
+        const invalidate = () => {
+            changed = true;
+        };
         const invalidateForNavigation = (event) => {
             if (isMainFrameNavigation(event))
                 changed = true;
@@ -46,8 +52,11 @@ export function sidebarReader(root, read) {
             const result = await read(before.view);
             signal.throwIfAborted();
             const after = locate(root, session);
-            if (changed || after.view !== before.view || after.url !== before.url ||
-                after.lease !== before.lease || after.partition !== before.partition) {
+            if (changed ||
+                after.view !== before.view ||
+                after.url !== before.url ||
+                after.lease !== before.lease ||
+                after.partition !== before.partition) {
                 throw new BrowserError('页面已变化，快照已丢弃，请重新读取', 'Page changed. Discarded the snapshot. Take a new one.');
             }
             if (typeof result !== 'string')

@@ -14,7 +14,8 @@ export async function review(text, options) {
     signal.throwIfAborted();
     preferences.refresh();
     const locked = oneTime || needsReview(permission, text);
-    const automatic = privatePage ? preferences.trustsPrivatePages(sessionKey)
+    const automatic = privatePage
+        ? preferences.trustsPrivatePages(sessionKey)
         : preferences.enabled(sessionKey, hasMaskedEmail(text));
     if (!locked && automatic)
         return { text, grant: false };
@@ -41,7 +42,8 @@ export async function review(text, options) {
     if (!locked) {
         allow.textContent = ui('本会话自动执行并发送', 'Allow automatic actions and sending for this session');
         const note = document.createElement('p');
-        note.textContent = privatePage ? ui('本机或内网页面需要确认。授权后，本窗口当前会话也会自动操作其他本机和内网页面，并向模型发送正文和控件列表。可在插件设置中关闭。', 'This session in this window will also act on other local and intranet pages and send their text and controls to the model. Revoke in plugin settings.')
+        note.textContent = privatePage
+            ? ui('本机或内网页面需要确认。授权后，本窗口当前会话也会自动操作其他本机和内网页面，并向模型发送正文和控件列表。可在插件设置中关闭。', 'This session in this window will also act on other local and intranet pages and send their text and controls to the model. Revoke in plugin settings.')
             : ui('授权后，本窗口当前会话会自动操作网页，并向模型发送正文和控件列表，可能包含私密内容。可在插件设置中关闭。', 'This session in this window will automatically act on pages and send their text and controls to the model. This may include private data. Revoke in plugin settings.');
         dialog.append(note, allow);
     }

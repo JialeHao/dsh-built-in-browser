@@ -52,9 +52,11 @@ function monitor(request: Request) {
   async function check() {
     if (signal.aborted) return
     try {
-      if (!request.visible() || !await request.active()) return cancel()
+      if (!request.visible() || !(await request.active())) return cancel()
       if (!signal.aborted) timer = setTimeout(check, 1000)
-    } catch { cancel() }
+    } catch {
+      cancel()
+    }
   }
   void check()
 }
@@ -70,10 +72,16 @@ function cancellable<T>(signal: AbortSignal, start: () => Promise<T>) {
 
 async function openTab(request: Request, sidebar: Sidebar, address: string) {
   const url = validateURL(address)
-  const consent = await request.approve(ui('在新内置标签页打开 ', 'Open in a new sidebar tab ') + url, isPrivateHost(url))
+  const consent = await request.approve(
+    ui('在新内置标签页打开 ', 'Open in a new sidebar tab ') + url,
+    isPrivateHost(url),
+  )
   if (consent === null || !request.visible()) return null
   sidebar.openTab('browser', { params: { url } })
-  return ui('已请求打开内置标签页，请读取快照确认加载结果', 'Requested a new sidebar tab. Take a snapshot to verify loading.')
+  return ui(
+    '已请求打开内置标签页，请读取快照确认加载结果',
+    'Requested a new sidebar tab. Take a snapshot to verify loading.',
+  )
 }
 
 const navigation = new Set<Action['kind']>(['open', 'back', 'forward', 'reload'])
@@ -90,10 +98,18 @@ async function act(request: Request, target: Target, scope: string, action: Acti
   paused.delete(view)
   const result = await cancellable<unknown>(signal, operation.run)
   if (action.kind === 'screenshot') {
-    if (typeof result !== 'string' || !result.startsWith('data:image/png;base64,') ||
-        !request.visible() || !await request.active() || !request.visible()) return null
+    if (
+      typeof result !== 'string' ||
+      !result.startsWith('data:image/png;base64,') ||
+      !request.visible() ||
+      !(await request.active()) ||
+      !request.visible()
+    )
+      return null
     await previewImage(result, signal, view)
-    return request.visible() ? ui('已在本地预览截图，图片未发送给模型', 'Previewed locally. No image was sent to the model.') : null
+    return request.visible()
+      ? ui('已在本地预览截图，图片未发送给模型', 'Previewed locally. No image was sent to the model.')
+      : null
   }
   if (action.kind === 'wait' && !request.visible()) return null
   return ui('已执行一次，请读取新快照确认结果', 'Ran once. Take a new snapshot to verify the result.')
@@ -118,7 +134,8 @@ async function snapshot(request: Request, { view, url }: Target, scope: string) 
 
 function dispatch(request: Request, sidebar: Sidebar, action?: Action) {
   const { session, sessionKey, signal, cancel, visible: inSession } = request
-  const hasBrowser = () => sidebar.openTabs.getSnapshot().some(tab => tab.sessionId === session && tab.kind === 'browser')
+  const hasBrowser = () =>
+    sidebar.openTabs.getSnapshot().some(tab => tab.sessionId === session && tab.kind === 'browser')
   if (action?.kind === 'open' && !hasBrowser()) {
     request.visible = () => inSession() && !hasBrowser()
     return openTab(request, sidebar, action.url)
@@ -151,12 +168,19 @@ function dispatch(request: Request, sidebar: Sidebar, action?: Action) {
 function failure(error: unknown, action?: Action) {
   if (error instanceof BrowserError) return error.message
   return action
-    ? ui('操作未能确认，请检查右侧栏和宿主版本，重新读取快照后核实结果', 'Check the sidebar and desktop version. Take a new snapshot before retrying.')
-    : ui('快照不可用，请确认当前会话右侧栏只有一个已加载的网页', 'Snapshot unavailable. Keep one loaded page visible in the current sidebar.')
+    ? ui(
+        '操作未能确认，请检查右侧栏和宿主版本，重新读取快照后核实结果',
+        'Check the sidebar and desktop version. Take a new snapshot before retrying.',
+      )
+    : ui(
+        '快照不可用，请确认当前会话右侧栏只有一个已加载的网页',
+        'Snapshot unavailable. Keep one loaded page visible in the current sidebar.',
+      )
 }
 
 export function apply(ctx: Context) {
-  const desktop = (window as Window & { dshDesktop?: { protocolVersion: number; browser?: DesktopBrowserBridge } }).dshDesktop
+  const desktop = (window as Window & { dshDesktop?: { protocolVersion: number; browser?: DesktopBrowserBridge } })
+    .dshDesktop
   if (desktop?.protocolVersion !== 1 || !desktop.browser) return
   // Cordis merges host and renderer declarations for the same service name.
   const connection = ctx.get('connection') as unknown as ConnectionHandle
@@ -190,7 +214,12 @@ export function apply(ctx: Context) {
       const timeout = setTimeout(abort, 5000)
       lifetime.addEventListener('abort', abort, { once: true })
       try {
-        const result = await connection.rpc.call('/dsh-built-in-browser-v1', method, { ...payload, locale: language() }, controller.signal)
+        const result = await connection.rpc.call(
+          '/dsh-built-in-browser-v1',
+          method,
+          { ...payload, locale: language() },
+          controller.signal,
+        )
         if (!result.ok) throw new Error(result.error.message)
         return result.value
       } finally {
@@ -205,15 +234,26 @@ export function apply(ctx: Context) {
       const signal = AbortSignal.any([controller.signal, lifetime])
       const sessionKey = JSON.stringify([key, session])
       const request: Request = {
-        session, sessionKey, lifetime, signal, paused,
+        session,
+        sessionKey,
+        lifetime,
+        signal,
+        paused,
         cancel: () => controller.abort(),
-        active: async () => await call('active', { session, id }) === true,
+        active: async () => (await call('active', { session, id })) === true,
         visible: () => !signal.aborted && currentSession(sidebar) === session && workspaceKey(list, session) === key,
         async approve(text, privatePage, oneTime = false, origin) {
           const consent = await review(text, {
-            signal, preferences, sessionKey, permission: action ? 'execute' : 'send', privatePage, oneTime, origin, guest: request.guest,
+            signal,
+            preferences,
+            sessionKey,
+            permission: action ? 'execute' : 'send',
+            privatePage,
+            oneTime,
+            origin,
+            guest: request.guest,
           })
-          if (!consent || !request.visible() || !await request.active() || !request.visible()) return null
+          if (!consent || !request.visible() || !(await request.active()) || !request.visible()) return null
           if (consent.grant) preferences.allowSession(sessionKey, privatePage)
           return consent.text
         },
@@ -239,7 +279,10 @@ export function apply(ctx: Context) {
         clearTimeout(deadline)
         if (signal.reason === expired) {
           failed = true
-          text = ui('内置浏览器请求超时，请先核对页面状态，勿重复提交', 'Request timed out. Check the page before trying again.')
+          text = ui(
+            '内置浏览器请求超时，请先核对页面状态，勿重复提交',
+            'Request timed out. Check the page before trying again.',
+          )
         }
         request.cancel()
         if (!lifetime.aborted) await call('reply', { session, id, text, failed })
@@ -261,7 +304,7 @@ export function apply(ctx: Context) {
         return true
       }
       const response = await call('poll', { session })
-      const job = typeof response === 'string' ? { id: response } : response as { id: string; action?: Action } | null
+      const job = typeof response === 'string' ? { id: response } : (response as { id: string; action?: Action } | null)
       if (!job) return true
       if (typeof job.id !== 'string') return
       if (start !== generation) {
@@ -285,7 +328,7 @@ export function apply(ctx: Context) {
       running = true
       queued = false
       try {
-        idle = await poll() ? Math.min(idle + 1, 3) : 0
+        idle = (await poll()) ? Math.min(idle + 1, 3) : 0
       } catch {
         idle = 0
       }

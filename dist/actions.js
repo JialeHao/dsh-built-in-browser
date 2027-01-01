@@ -12,18 +12,23 @@ export function validateURL(value) {
     catch {
         throw invalid();
     }
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
-        redact(url.href) !== url.href || url.href.length > 4096)
+    if (!['http:', 'https:'].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        redact(url.href) !== url.href ||
+        url.href.length > 4096)
         throw invalid();
     return url.href;
 }
 export function validate(action) {
     switch (action.kind) {
-        case 'open': return { kind: 'open', url: validateURL(action.url) };
+        case 'open':
+            return { kind: 'open', url: validateURL(action.url) };
         case 'back':
         case 'forward':
         case 'reload':
-        case 'screenshot': return action;
+        case 'screenshot':
+            return action;
         case 'scroll':
             if (!Number.isInteger(action.pixels) || !action.pixels || Math.abs(action.pixels) > 5000)
                 throw new BrowserError('滚动距离须为非零整数，最多 5000 像素', 'Scroll by a nonzero integer up to 5000 pixels.');
@@ -37,19 +42,30 @@ export function validate(action) {
                 throw new BrowserError('不支持该按键', 'Unsupported key.');
             break;
     }
-    if (!('ref' in action) || !['click', 'type', 'press', 'select', 'hover'].includes(action.kind) || typeof action.ref !== 'string' || !/^e[1-9]\d{0,14}$/.test(action.ref)) {
+    if (!('ref' in action) ||
+        !['click', 'type', 'press', 'select', 'hover'].includes(action.kind) ||
+        typeof action.ref !== 'string' ||
+        !/^e[1-9]\d{0,14}$/.test(action.ref)) {
         throw new BrowserError('请使用最新快照中的元素编号', 'Use a control ID from the latest snapshot.');
     }
-    if (action.kind === 'select' && (typeof action.option !== 'string' || !action.option.trim() || action.option.length > 100))
+    if (action.kind === 'select' &&
+        (typeof action.option !== 'string' || !action.option.trim() || action.option.length > 100))
         throw new BrowserError('请指定唯一的下拉选项文字', 'Specify a unique option by its label.');
-    if (action.kind === 'type' && (typeof action.text !== 'string' || redact(action.text) !== action.text || action.text.length > 1000)) {
+    if (action.kind === 'type' &&
+        (typeof action.text !== 'string' || redact(action.text) !== action.text || action.text.length > 1000)) {
         throw new BrowserError('请只填写不超过 1000 字符的非敏感内容', 'Enter non-sensitive text up to 1000 characters.');
     }
     return action;
 }
 function privateRange(a, b) {
-    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) ||
-        (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224;
+    return (a === 0 ||
+        a === 10 ||
+        a === 127 ||
+        (a === 100 && b >= 64 && b <= 127) ||
+        (a === 169 && b === 254) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168) ||
+        a >= 224);
 }
 /**
  * Whether a URL points at the user's own machine or network. Such pages are reached
@@ -82,10 +98,9 @@ export function isPrivateHost(url) {
 }
 // Runs inside the guest. Keep this function self-contained and pass data as JSON.
 function page(english, request) {
-    const visible = (el) => !el.closest('[hidden],[inert]') &&
-        el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    const visible = (el) => !el.closest('[hidden],[inert]') && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
     // biome-ignore lint/performance/useDomNodeTextContent: textContent would expose hidden descendants and script text.
-    const renderedText = (el) => el && visible(el) ? el.innerText : '';
+    const renderedText = (el) => (el && visible(el) ? el.innerText : '');
     // Only use the direct text of an already-visible, plain leaf. Nested controls
     // can contain hidden descendants, scripts and styles that must stay out.
     const controlText = (el) => {
@@ -100,25 +115,40 @@ function page(english, request) {
     if (challenge)
         return { blocked: true };
     const roles = ['button', 'tab', 'option', 'menuitem', 'link', 'checkbox', 'radio'];
-    const selector = ['a[href]', 'button', 'input', 'select', 'textarea', 'summary', 'label[for]',
-        '[contenteditable=""]', '[contenteditable="true"]', '[contenteditable="plaintext-only"]',
-        ...roles.map(role => '[role="' + role + '"]')].join(',');
+    const selector = [
+        'a[href]',
+        'button',
+        'input',
+        'select',
+        'textarea',
+        'summary',
+        'label[for]',
+        '[contenteditable=""]',
+        '[contenteditable="true"]',
+        '[contenteditable="plaintext-only"]',
+        ...roles.map(role => '[role="' + role + '"]'),
+    ].join(',');
     const eligible = (element) => {
-        if (!(element instanceof HTMLElement) || !visible(element) ||
-            element.closest('[aria-disabled=true],[aria-hidden=true]') || element.matches(':disabled,iframe,object,embed'))
+        if (!(element instanceof HTMLElement) ||
+            !visible(element) ||
+            element.closest('[aria-disabled=true],[aria-hidden=true]') ||
+            element.matches(':disabled,iframe,object,embed'))
             return false;
         // A label (or a control nested inside it) may activate a hidden file input.
         const label = element.closest('label');
         if (label && label.control !== element) {
             const control = label.control;
             if (!control?.matches('input[type=checkbox],input[type=radio]') ||
-                control.matches(':disabled') || control.closest('[inert],[aria-disabled=true]'))
+                control.matches(':disabled') ||
+                control.closest('[inert],[aria-disabled=true]'))
                 return false;
         }
-        if (element instanceof HTMLInputElement && !['text', 'search', 'button', 'submit', 'checkbox', 'radio'].includes(element.type))
+        if (element instanceof HTMLInputElement &&
+            !['text', 'search', 'button', 'submit', 'checkbox', 'radio'].includes(element.type))
             return false;
         const link = element.closest('a[href]');
-        if (link && (!(link instanceof HTMLAnchorElement) || !/^https?:$/.test(link.protocol) || link.username || link.password))
+        if (link &&
+            (!(link instanceof HTMLAnchorElement) || !/^https?:$/.test(link.protocol) || link.username || link.password))
             return false;
         if (element instanceof HTMLSelectElement && element.multiple)
             return false;
@@ -148,23 +178,49 @@ function page(english, request) {
         const role = element.getAttribute('role') || '';
         const link = element.closest('a[href]');
         const associated = element.closest('label')?.control;
-        const label = element.getAttribute('aria-label') || element.getAttribute('placeholder') ||
+        const label = element.getAttribute('aria-label') ||
+            element.getAttribute('placeholder') ||
             controlText(element) ||
             (element.matches('input[type=submit],input[type=button]') ? element.getAttribute('value') : '') ||
-            (element instanceof HTMLInputElement ? renderedText(element.labels?.[0]) : '') || element.id;
+            (element instanceof HTMLInputElement ? renderedText(element.labels?.[0]) : '') ||
+            element.id;
         const checked = element instanceof HTMLInputElement && ['checkbox', 'radio'].includes(element.type)
-            ? String(element.checked) : element.getAttribute('aria-checked') ?? element.getAttribute('aria-selected');
+            ? String(element.checked)
+            : (element.getAttribute('aria-checked') ?? element.getAttribute('aria-selected'));
         const state = element instanceof HTMLSelectElement
-            ? (english ? ' Options ' : ' 选项 ') + Array.from({ length: Math.min(element.options.length, 30) }, (_, i) => {
-                const o = element.options[i];
-                return (o.selected ? '✓' : '') + (o.matches(':disabled') ? (english ? 'Disabled ' : '禁用 ') : '') + o.label;
-            }).join(' / ')
-            : checked === 'true' ? (english ? ' Selected' : ' 已选') : checked === 'false' ? (english ? ' Unselected' : ' 未选') : '';
+            ? (english ? ' Options ' : ' 选项 ') +
+                Array.from({ length: Math.min(element.options.length, 30) }, (_, i) => {
+                    const o = element.options[i];
+                    return (o.selected ? '✓' : '') + (o.matches(':disabled') ? (english ? 'Disabled ' : '禁用 ') : '') + o.label;
+                }).join(' / ')
+            : checked === 'true'
+                ? english
+                    ? ' Selected'
+                    : ' 已选'
+                : checked === 'false'
+                    ? english
+                        ? ' Unselected'
+                        : ' 未选'
+                    : '';
         // Include bounded context beyond the display limits so the client can mask
         // credentials spanning a cutoff. No raw guest text goes directly to RPC.
-        const name = ((element instanceof HTMLSelectElement ? element.getAttribute('aria-label') || element.id : label || '') + state).replace(/\s+/g, ' ').slice(0, 500 + 512);
-        const key = JSON.stringify([id, performance.timeOrigin, location.href, index, element.tagName,
-            element.id, element.getAttribute('type'), role, link?.href, associated?.id, checked, name]);
+        const name = ((element instanceof HTMLSelectElement ? element.getAttribute('aria-label') || element.id : label || '') + state)
+            .replace(/\s+/g, ' ')
+            .slice(0, 500 + 512);
+        const key = JSON.stringify([
+            id,
+            performance.timeOrigin,
+            location.href,
+            index,
+            element.tagName,
+            element.id,
+            element.getAttribute('type'),
+            role,
+            link?.href,
+            associated?.id,
+            checked,
+            name,
+        ]);
         const kind = roles.includes(role) ? role : element.tagName.toLowerCase();
         return { key, label: kind + ' ' + name, destination: link?.origin };
     };
@@ -183,11 +239,13 @@ function page(english, request) {
         const busy = main?.matches('[aria-busy=true]') ||
             /^(loading|加载中|正在加载)[.… ]*$/i.test(content || text.trim()) ||
             (!text.trim() && !items.length);
-        return { items: items.map(({ label, destination }, index) => ({ label, destination, key: id + ':' + index })),
-            text: (content || text).slice(0, 8000 + 512), busy };
+        return {
+            items: items.map(({ label, destination }, index) => ({ label, destination, key: id + ':' + index })),
+            text: (content || text).slice(0, 8000 + 512),
+            busy,
+        };
     }
-    if (!previous || previous.signature !== signature ||
-        controls.some((node, i) => previous.nodes[i] !== node))
+    if (!previous || previous.signature !== signature || controls.some((node, i) => previous.nodes[i] !== node))
         return false;
     const index = items.findIndex((_, i) => id + ':' + i === request.key);
     const element = controls[index];
@@ -215,8 +273,16 @@ function page(english, request) {
     if (request.action.kind === 'click') {
         delete scope[slot];
         const rect = element.getBoundingClientRect();
-        const mouse = { bubbles: true, cancelable: true, composed: true, view: window, button: 0,
-            clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2, detail: 1 };
+        const mouse = {
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+            view: window,
+            button: 0,
+            clientX: rect.left + rect.width / 2,
+            clientY: rect.top + rect.height / 2,
+            detail: 1,
+        };
         const pointer = { ...mouse, pointerId: 1, pointerType: 'mouse', isPrimary: true };
         // Some menus open on pointerdown. Never activate a replacement or a changed target.
         const unchanged = () => element.isConnected && eligible(element) && describe(element, index).key === items[index].key;
@@ -231,8 +297,9 @@ function page(english, request) {
             element.dispatchEvent(new PointerEvent('click', pointer));
         return true;
     }
-    if (!(element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement &&
-        ['text', 'search'].includes(element.type)) || element.readOnly)
+    if (!(element instanceof HTMLTextAreaElement ||
+        (element instanceof HTMLInputElement && ['text', 'search'].includes(element.type))) ||
+        element.readOnly)
         return false;
     if (request.action.kind === 'press') {
         delete scope[slot];
@@ -266,7 +333,7 @@ const watched = new WeakSet();
 let sequence = 0;
 export async function inspect(view, scope = '', lifetime) {
     references.delete(view);
-    const data = await view.executeJavaScript(pageScript());
+    const data = (await view.executeJavaScript(pageScript()));
     if (data.blocked)
         throw new BrowserError('请在右侧栏手动完成登录或验证，再重新读取快照', 'Complete sign-in or verification in the sidebar, then take a new snapshot.');
     if (typeof data.text !== 'string' || !Array.isArray(data.items))
@@ -283,7 +350,8 @@ export async function inspect(view, scope = '', lifetime) {
             break;
         listing += line;
         const destination = typeof item.destination === 'string' && isPrivateHost(item.destination)
-            ? new URL(item.destination).origin : undefined;
+            ? new URL(item.destination).origin
+            : undefined;
         items.set(ref, { key: item.key, label, destination });
     }
     return {
@@ -326,7 +394,10 @@ export async function readReady(view, scope, lifetime, signal, current) {
         signal.throwIfAborted();
         if (delay)
             await new Promise((resolve, reject) => {
-                const abort = () => { clearTimeout(timer); reject(signal.reason); };
+                const abort = () => {
+                    clearTimeout(timer);
+                    reject(signal.reason);
+                };
                 const timer = setTimeout(() => {
                     signal.removeEventListener('abort', abort);
                     resolve();
@@ -350,15 +421,22 @@ export function prepare(view, action, scope = '', signal = new AbortController()
     const origin = new URL(view.getURL()).origin;
     const valid = validate(action);
     if (valid.kind === 'open') {
-        return { prompt: ui('打开 ', 'Open ') + valid.url + ui('\n将替换当前网页，未保存的内容可能丢失。', '\nThis replaces the current page. Unsaved changes may be lost.'), run: async () => {
+        return {
+            prompt: ui('打开 ', 'Open ') +
+                valid.url +
+                ui('\n将替换当前网页，未保存的内容可能丢失。', '\nThis replaces the current page. Unsaved changes may be lost.'),
+            run: async () => {
                 signal.throwIfAborted();
                 references.delete(view);
                 await view.loadURL(valid.url);
-            } };
+            },
+        };
     }
     if (!('ref' in valid)) {
         const labels = {
-            back: ui('后退', 'Back'), forward: ui('前进', 'Forward'), reload: ui('刷新', 'Reload'),
+            back: ui('后退', 'Back'),
+            forward: ui('前进', 'Forward'),
+            reload: ui('刷新', 'Reload'),
             screenshot: ui('截取可见区域，仅在本地预览，可保存图片', 'Capture the visible area for local preview and optional saving'),
             scroll: valid.kind === 'scroll' ? ui('垂直滚动 ' + valid.pixels + ' 像素', 'Scroll ' + valid.pixels + ' pixels') : '',
             wait: valid.kind === 'wait' ? ui('等待 ' + valid.ms + ' 毫秒', 'Wait ' + valid.ms + ' ms') : '',
@@ -371,7 +449,10 @@ export function prepare(view, action, scope = '', signal = new AbortController()
                     case 'wait':
                         await new Promise((resolve, reject) => {
                             const timer = setTimeout(resolve, valid.ms);
-                            signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+                            signal.addEventListener('abort', () => {
+                                clearTimeout(timer);
+                                reject(signal.reason);
+                            }, { once: true });
                         });
                         return;
                     case 'scroll':
@@ -410,7 +491,12 @@ export function prepare(view, action, scope = '', signal = new AbortController()
     const destination = valid.kind === 'click' ? item.destination : undefined;
     return {
         destination,
-        prompt: elementPrompt(valid) + valid.ref + ' ' + item.label + '\n' + origin +
+        prompt: elementPrompt(valid) +
+            valid.ref +
+            ' ' +
+            item.label +
+            '\n' +
+            origin +
             (destination ? ui('\n链接目标 ', '\nLink target ') + destination : ''),
         run: async () => {
             signal.throwIfAborted();
@@ -420,7 +506,7 @@ export function prepare(view, action, scope = '', signal = new AbortController()
                 items.filled.add(valid.ref);
             else
                 references.delete(view);
-            if (await view.executeJavaScript(pageScript({ key: item.key, action: valid })) !== true) {
+            if ((await view.executeJavaScript(pageScript({ key: item.key, action: valid }))) !== true) {
                 references.delete(view);
                 throw new BrowserError('网页或元素已变化或不可操作，请重新读取快照并核对结果', 'Page or control changed or is unavailable. Take a new snapshot to check the result.');
             }
@@ -429,11 +515,16 @@ export function prepare(view, action, scope = '', signal = new AbortController()
 }
 function elementPrompt(action) {
     switch (action.kind) {
-        case 'select': return ui('选择 ', 'Select ') + JSON.stringify(action.option) + ui(' 于 ', ' in ');
-        case 'hover': return ui('悬停 ', 'Hover over ');
-        case 'click': return ui('点击 ', 'Click ');
-        case 'press': return ui('按下 ', 'Press ') + action.key + ui(' 于 ', ' in ');
-        case 'type': return ui('填写 ', 'Type ') + JSON.stringify(action.text) + ui(' 到 ', ' in ');
+        case 'select':
+            return ui('选择 ', 'Select ') + JSON.stringify(action.option) + ui(' 于 ', ' in ');
+        case 'hover':
+            return ui('悬停 ', 'Hover over ');
+        case 'click':
+            return ui('点击 ', 'Click ');
+        case 'press':
+            return ui('按下 ', 'Press ') + action.key + ui(' 于 ', ' in ');
+        case 'type':
+            return ui('填写 ', 'Type ') + JSON.stringify(action.text) + ui(' 到 ', ' in ');
     }
 }
 //# sourceMappingURL=actions.js.map

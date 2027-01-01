@@ -31,7 +31,9 @@ test('legacy choices migrate conservatively and the combined setting takes prece
     getItem: key => storage.get(key) ?? null,
     setItem: (key, value) => storage.set(key, value),
   }
-  t.after(() => { delete globalThis.localStorage })
+  t.after(() => {
+    delete globalThis.localStorage
+  })
   assert.equal(new Preferences().enabled(), true)
   storage.set('dsh-built-in-browser.auto.execute', 'true')
   assert.equal(new Preferences().enabled(), false)
@@ -116,12 +118,16 @@ test('another open window picks up the shared default and drops its temporary gr
     getItem: key => storage.get(key) ?? null,
     setItem: (key, value) => storage.set(key, value),
   }
-  t.after(() => { delete globalThis.localStorage })
+  t.after(() => {
+    delete globalThis.localStorage
+  })
   const writer = new Preferences()
   const observer = new Preferences()
   observer.allowSession('one')
   let changes = 0
-  const unsubscribe = observer.subscribe(() => { changes++ })
+  const unsubscribe = observer.subscribe(() => {
+    changes++
+  })
   writer.setDefault(false)
   assert.equal(observer.enabled('one'), true)
   observer.refresh()
