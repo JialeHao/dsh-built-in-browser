@@ -8,9 +8,9 @@ Use the browser in the current DeepSeek Harness Desktop session’s right sideba
 
 ## Install
 
-Version 1.0.4 targets **DSH Desktop 0.4.0-rc.2**. Web and CLI hosts do not register the browser tools. The local candidate passed Electron component tests and offline tool calls in the installed macOS app. Online model testing is pending.
+Version 1.0.4 targets **DSH Desktop 0.4.0-rc.2**. Web and CLI hosts do not register the browser tools. This version passed Electron component tests and offline tool calls in the installed macOS app. Online model testing is pending.
 
-When available, download either installer from [GitHub Releases](https://github.com/JialeHao/dsh-built-in-browser/releases). In the third-party plugin installer, enter the absolute path to the tgz prefixed with `file:`, or extract the zip and select the `package` directory. Keep only one installation source, restart DSH and check the switch. npm publication is separate.
+In the third-party plugin installer, enter `@jialehao/dsh-built-in-browser@1.0.4` to install from [npm](https://www.npmjs.com/package/@jialehao/dsh-built-in-browser/v/1.0.4). You can also download either installer from [GitHub Release v1.0.4](https://github.com/JialeHao/dsh-built-in-browser/releases/tag/v1.0.4). Enter the absolute path to the tgz prefixed with `file:`, or extract the zip and select the `package` directory. Keep only one installation source, restart DSH and check the switch.
 
 To build locally, use Node.js 24 and run `npm ci`, `npm test` and `npm pack`. Install the resulting `jialehao-dsh-built-in-browser-1.0.4.tgz` as described above.
 

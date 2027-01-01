@@ -8,11 +8,11 @@
 
 ## 安装或升级
 
-1. **1.0.4 仅适配 DSH Desktop 0.4.0-rc.2**。Web 和命令行宿主不注册这些工具。其他宿主版本需重新验证。当前为本地候选版，验证范围见[桌面端记录](docs/desktop.md)。
+1. **1.0.4 仅适配 DSH Desktop 0.4.0-rc.2**。Web 和命令行宿主不注册这些工具。其他宿主版本需重新验证。验证范围见[桌面端记录](docs/desktop.md)。
 2. 在「插件 → 添加插件 → 安装第三方插件」安装。只保留一个来源，启用插件，按提示重启并核对自动开关。
    - 本地安装可在仓库中用 Node.js 24 执行 `npm ci`、`npm test`、`npm pack`，生成 `jialehao-dsh-built-in-browser-1.0.4.tgz`。输入带 `file:` 前缀的绝对路径，例如 `file:/Users/用户名/Downloads/jialehao-dsh-built-in-browser-1.0.4.tgz` 或 `file:C:/Downloads/jialehao-dsh-built-in-browser-1.0.4.tgz`。
-   - [GitHub v1.0.4](https://github.com/JialeHao/dsh-built-in-browser/releases/tag/v1.0.4) 正式发布后，从 Assets 下载 `dsh-built-in-browser-1.0.4.tgz`，或解压 `dsh-built-in-browser-1.0.4.zip` 并选择 `package` 目录。
-   - npm 单独发布。仅在 [npm 页面](https://www.npmjs.com/package/@jialehao/dsh-built-in-browser) 列出该版本后使用 `@jialehao/dsh-built-in-browser@1.0.4`。
+   - 从 [GitHub Release v1.0.4](https://github.com/JialeHao/dsh-built-in-browser/releases/tag/v1.0.4) 的 Assets 下载 `dsh-built-in-browser-1.0.4.tgz`，或解压 `dsh-built-in-browser-1.0.4.zip` 并选择 `package` 目录。
+   - 从 [npm](https://www.npmjs.com/package/@jialehao/dsh-built-in-browser/v/1.0.4) 安装时，在「包名或地址」中输入 `@jialehao/dsh-built-in-browser@1.0.4`。
 
 ## 第一次使用
 
