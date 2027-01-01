@@ -1,37 +1,49 @@
 import { redact, snapshotExcerpt } from './preferences.js';
+import { BrowserError, ui } from './messages.js';
 import { isMainFrameNavigation } from './sidebar.js';
+export function validateURL(value) {
+    const invalid = () => new BrowserError('请提供不含凭据的有效 HTTP(S) 网址', 'Provide a valid HTTP(S) URL without credentials.');
+    if (typeof value !== 'string' || value.length > 4096)
+        throw invalid();
+    let url;
+    try {
+        url = new URL(value);
+    }
+    catch {
+        throw invalid();
+    }
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+        redact(url.href) !== url.href || url.href.length > 4096)
+        throw invalid();
+    return url.href;
+}
 export function validate(action) {
     switch (action.kind) {
+        case 'open': return { kind: 'open', url: validateURL(action.url) };
         case 'back':
         case 'forward':
         case 'reload':
         case 'screenshot': return action;
         case 'scroll':
             if (!Number.isInteger(action.pixels) || !action.pixels || Math.abs(action.pixels) > 5000)
-                throw new Error('滚动距离须为非零整数，最多 5000 像素');
+                throw new BrowserError('滚动距离须为非零整数，最多 5000 像素', 'Scroll by a nonzero integer up to 5000 pixels.');
             return action;
         case 'wait':
             if (!Number.isInteger(action.ms) || action.ms < 1 || action.ms > 15000)
-                throw new Error('等待时间须为 1 至 15000 毫秒的整数');
+                throw new BrowserError('等待时间须为 1 至 15000 毫秒的整数', 'Wait for 1 to 15000 milliseconds.');
             return action;
         case 'press':
             if (!['Enter', 'Escape', 'ArrowUp', 'ArrowDown'].includes(action.key))
-                throw new Error('不支持该按键');
-    }
-    if (action.kind === 'open') {
-        const url = new URL(action.url);
-        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
-            redact(url.href) !== url.href || url.href.length > 4096)
-            throw new Error('只允许无凭据的 HTTP(S) 网址');
-        return { kind: 'open', url: url.href };
+                throw new BrowserError('不支持该按键', 'Unsupported key.');
+            break;
     }
     if (!('ref' in action) || !['click', 'type', 'press', 'select', 'hover'].includes(action.kind) || typeof action.ref !== 'string' || !/^e[1-9]\d{0,14}$/.test(action.ref)) {
-        throw new Error('请使用最新快照中的元素编号');
+        throw new BrowserError('请使用最新快照中的元素编号', 'Use a control ID from the latest snapshot.');
     }
     if (action.kind === 'select' && (typeof action.option !== 'string' || !action.option.trim() || action.option.length > 100))
-        throw new Error('请指定唯一的下拉选项文字');
+        throw new BrowserError('请指定唯一的下拉选项文字', 'Specify a unique option by its label.');
     if (action.kind === 'type' && (typeof action.text !== 'string' || redact(action.text) !== action.text || action.text.length > 1000)) {
-        throw new Error('请只填写不超过 1000 字符的非敏感内容');
+        throw new BrowserError('请只填写不超过 1000 字符的非敏感内容', 'Enter non-sensitive text up to 1000 characters.');
     }
     return action;
 }
@@ -72,6 +84,8 @@ export function isPrivateHost(url) {
 function page(request) {
     const visible = (el) => !el.closest('[hidden],[inert]') &&
         el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    // biome-ignore lint/performance/useDomNodeTextContent: textContent would expose hidden descendants and script text.
+    const renderedText = (el) => el && visible(el) ? el.innerText : '';
     const credentials = 'input[type=password],input[autocomplete~="one-time-code" i],input[name*="captcha" i]';
     const widgets = '.g-recaptcha,.h-captcha,.cf-turnstile,iframe[src*="captcha" i],iframe[src*="challenges.cloudflare.com" i]';
     const challenge = [...document.querySelectorAll(credentials)].some(visible) ||
@@ -90,7 +104,7 @@ function page(request) {
         const label = element.closest('label');
         if (label && label.control !== element) {
             const control = label.control;
-            if (!control || !control.matches('input[type=checkbox],input[type=radio]') ||
+            if (!control?.matches('input[type=checkbox],input[type=radio]') ||
                 control.matches(':disabled') || control.closest('[inert],[aria-disabled=true]'))
                 return false;
         }
@@ -103,7 +117,7 @@ function page(request) {
             return false;
         return !element.matches('[autocomplete*="password" i],[autocomplete~="one-time-code" i],[autocomplete*="cc-" i]');
     };
-    const main = document.querySelector('main,[role=main]');
+    const main = [...document.querySelectorAll('main,[role=main]')].find(visible);
     const controls = [];
     for (const root of main ? [main, document] : [document]) {
         if (controls.length >= 100)
@@ -128,9 +142,9 @@ function page(request) {
         const link = element.closest('a[href]');
         const associated = element.closest('label')?.control;
         const label = element.getAttribute('aria-label') || element.getAttribute('placeholder') ||
-            (element.hasAttribute('contenteditable') ? '' : element.innerText) ||
+            (element.hasAttribute('contenteditable') ? '' : renderedText(element)) ||
             (element.matches('input[type=submit],input[type=button]') ? element.getAttribute('value') : '') ||
-            (element instanceof HTMLInputElement ? element.labels?.[0]?.innerText : '') || element.id;
+            (element instanceof HTMLInputElement ? renderedText(element.labels?.[0]) : '') || element.id;
         const checked = element instanceof HTMLInputElement && ['checkbox', 'radio'].includes(element.type)
             ? String(element.checked) : element.getAttribute('aria-checked') ?? element.getAttribute('aria-selected');
         const state = element instanceof HTMLSelectElement
@@ -148,15 +162,17 @@ function page(request) {
         return { key, label: kind + ' ' + name, destination: link?.origin };
     };
     const items = controls.map(describe);
-    const text = document.body?.innerText.slice(0, 8000 + 512) ?? '';
+    const text = renderedText(document.body).slice(0, 8000 + 512);
     // Compare visible text without keeping a second copy of the page between calls.
     let hash = 0;
     for (let i = 0; i < text.length; i++)
         hash = (Math.imul(hash, 31) + text.charCodeAt(i)) | 0;
     const signature = JSON.stringify([hash, items]);
     if (!request) {
-        scope[slot] = { nodes: controls, signature, id: id };
-        const content = main?.innerText?.trim();
+        if (!id)
+            return false;
+        scope[slot] = { nodes: controls, signature, id };
+        const content = renderedText(main).trim();
         const busy = main?.matches('[aria-busy=true]') ||
             /^(loading|加载中|正在加载)[.… ]*$/i.test(content || text.trim()) ||
             (!text.trim() && !items.length);
@@ -223,7 +239,10 @@ function page(request) {
         return true;
     }
     const proto = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    Object.getOwnPropertyDescriptor(proto, 'value').set.call(element, request.action.text);
+    const setValue = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+    if (!setValue)
+        return false;
+    setValue.call(element, request.action.text);
     element.dispatchEvent(new Event('input', { bubbles: true }));
     element.dispatchEvent(new Event('change', { bubbles: true }));
     return true;
@@ -238,7 +257,7 @@ export async function inspect(view, scope = '', lifetime) {
     references.delete(view);
     const data = await view.executeJavaScript('(' + page.toString() + ')()');
     if (data.blocked)
-        throw new Error('请在右侧栏手动完成登录或验证，再重新读取快照');
+        throw new BrowserError('请在右侧栏手动完成登录或验证，再重新读取快照', 'Complete sign-in or verification in the sidebar, then take a new snapshot.');
     if (typeof data.text !== 'string' || !Array.isArray(data.items))
         throw new Error('快照异常');
     const items = new Map();
@@ -311,22 +330,28 @@ export async function readReady(view, scope, lifetime, signal, current) {
         if (!result.busy)
             return result;
     }
-    throw new Error('页面仍在加载，请稍后重新读取快照，勿重复提交');
+    throw new BrowserError('页面仍在加载，请稍后重新读取快照，勿重复提交', 'Page still loading. Take another snapshot later without resubmitting.');
+}
+function expired() {
+    return new BrowserError('快照已失效，请重新读取并使用新编号', 'Snapshot expired. Take a new snapshot and use the new ID.');
 }
 export function prepare(view, action, scope = '', signal = new AbortController().signal) {
     const origin = new URL(view.getURL()).origin;
     const valid = validate(action);
     if (valid.kind === 'open') {
-        return { prompt: '打开 ' + valid.url, run: async () => {
+        return { prompt: ui('打开 ', 'Open ') + valid.url + ui('\n将替换当前网页，未保存的内容可能丢失。', '\nThis replaces the current page. Unsaved changes may be lost.'), run: async () => {
                 signal.throwIfAborted();
                 references.delete(view);
                 await view.loadURL(valid.url);
             } };
     }
     if (!('ref' in valid)) {
-        const labels = { back: '后退', forward: '前进', reload: '刷新', screenshot: '截取可见区域，仅在本地预览，可保存图片',
-            scroll: valid.kind === 'scroll' ? '垂直滚动 ' + valid.pixels + ' 像素' : '',
-            wait: valid.kind === 'wait' ? '等待 ' + valid.ms + ' 毫秒' : '' };
+        const labels = {
+            back: ui('后退', 'Back'), forward: ui('前进', 'Forward'), reload: ui('刷新', 'Reload'),
+            screenshot: ui('截取可见区域，仅在本地预览，可保存图片', 'Capture the visible area for local preview and optional saving'),
+            scroll: valid.kind === 'scroll' ? ui('垂直滚动 ' + valid.pixels + ' 像素', 'Scroll ' + valid.pixels + ' pixels') : '',
+            wait: valid.kind === 'wait' ? ui('等待 ' + valid.ms + ' 毫秒', 'Wait ' + valid.ms + ' ms') : '',
+        };
         return {
             prompt: labels[valid.kind] + '\n' + origin,
             run: async () => {
@@ -345,18 +370,18 @@ export function prepare(view, action, scope = '', signal = new AbortController()
                         const image = await view.capturePage();
                         signal.throwIfAborted();
                         if (image.isEmpty())
-                            throw new Error('截图为空');
+                            throw new BrowserError('截图为空，请确认网页已加载', 'Empty screenshot. Check that the page has loaded.');
                         return image.toDataURL();
                     }
                     case 'back':
                         if (!view.canGoBack())
-                            throw new Error('没有上一页');
+                            throw new BrowserError('没有上一页', 'No previous page.');
                         references.delete(view);
                         await view.executeJavaScript('window.history.back()');
                         return;
                     case 'forward':
                         if (!view.canGoForward())
-                            throw new Error('没有下一页');
+                            throw new BrowserError('没有下一页', 'No next page.');
                         references.delete(view);
                         await view.executeJavaScript('window.history.forward()');
                         return;
@@ -370,17 +395,16 @@ export function prepare(view, action, scope = '', signal = new AbortController()
     const items = references.get(view);
     const item = items?.scope === scope && items.items.get(valid.ref);
     if (!item)
-        throw new Error('快照已失效');
+        throw expired();
     const destination = valid.kind === 'click' ? item.destination : undefined;
     return {
         destination,
-        prompt: (valid.kind === 'select' ? '选择 ' + JSON.stringify(valid.option) + ' 于 ' :
-            valid.kind === 'hover' ? '悬停 ' : valid.kind === 'click' ? '点击 ' : valid.kind === 'press' ? '按下 ' + valid.key + ' 于 ' : '填写 ' + JSON.stringify(valid.text) + ' 到 ') +
-            valid.ref + ' ' + item.label + '\n' + origin + (destination ? '\n链接目标 ' + destination : ''),
+        prompt: elementPrompt(valid) + valid.ref + ' ' + item.label + '\n' + origin +
+            (destination ? ui('\n链接目标 ', '\nLink target ') + destination : ''),
         run: async () => {
             signal.throwIfAborted();
             if (references.get(view) !== items || (valid.kind === 'type' && items.filled.has(valid.ref)))
-                throw new Error('快照已失效');
+                throw expired();
             if (valid.kind === 'type')
                 items.filled.add(valid.ref);
             else
@@ -388,8 +412,17 @@ export function prepare(view, action, scope = '', signal = new AbortController()
             const args = JSON.stringify({ key: item.key, action: valid });
             if (await view.executeJavaScript('(' + page.toString() + ')(' + args + ')') !== true) {
                 references.delete(view);
-                throw new Error('元素已变化或不可操作');
+                throw new BrowserError('网页或元素已变化或不可操作，请重新读取快照并核对结果', 'Page or control changed or is unavailable. Take a new snapshot to check the result.');
             }
         },
     };
+}
+function elementPrompt(action) {
+    switch (action.kind) {
+        case 'select': return ui('选择 ', 'Select ') + JSON.stringify(action.option) + ui(' 于 ', ' in ');
+        case 'hover': return ui('悬停 ', 'Hover over ');
+        case 'click': return ui('点击 ', 'Click ');
+        case 'press': return ui('按下 ', 'Press ') + action.key + ui(' 于 ', ' in ');
+        case 'type': return ui('填写 ', 'Type ') + JSON.stringify(action.text) + ui(' 到 ', ' in ');
+    }
 }

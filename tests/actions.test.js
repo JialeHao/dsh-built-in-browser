@@ -23,6 +23,7 @@ function page(t) {
 }
 
 test('open restricts schemes and rejects embedded credentials', () => {
+  assert.throws(() => validate({ kind: 'open', url: 'bad URL' }), /有效 HTTP/)
   for (const url of ['file:///tmp/test', 'javascript:1', 'https://u:p@example.org', 'data:text/plain,test']) {
     assert.throws(() => validate({ kind: 'open', url }))
   }

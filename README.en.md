@@ -1,0 +1,26 @@
+# DSH Built-in Browser
+
+[中文](README.md)
+
+Use the browser in the current DeepSeek Harness Desktop session’s right sidebar. The agent can open a page, read it, fill a search field and click a result. You can take over in the same page at any time.
+
+**New installations automatically perform browser actions and send page text and control labels to the model.** Use this only on trusted pages. For manual review, turn off **Automatically perform browser actions and send page content** on the installed plugin’s detail page. Upgrades preserve an explicit opt-out.
+
+## Install
+
+Version 1.0.4 targets **DSH Desktop 0.4.0-rc.2**. The web client cannot operate the native sidebar. This build has been tested with the sidebar component in Electron on macOS. Full acceptance in the installed DSH release is pending.
+
+When available, download either installer from [GitHub Releases](https://github.com/JialeHao/dsh-built-in-browser/releases). In the third-party plugin installer, enter the absolute path to the tgz prefixed with `file:`, or extract the zip and select the `package` directory. Keep only one installation source, restart DSH and check the switch. npm publication is separate.
+
+To build locally, use Node.js 24 and run `npm ci`, `npm test` and `npm pack`. Install the resulting `jialehao-dsh-built-in-browser-1.0.4.tgz` as described above.
+
+## Try it
+
+Ask the agent to open `https://example.com` with `browser_open`, then list the visible text and control IDs with `browser_snapshot`. Keep one loaded browser page visible in the current session. After a click, key event or navigation, take a fresh snapshot. If a request stops, check the page before trying again.
+
+- A grant on a public page does not include local or intranet pages. A separate local grant covers other local and intranet pages in this session, workspace and window. The address check cannot predict DNS results, redirects or script navigation.
+- Replacing a loaded page, pressing keys, selecting, hovering, history navigation, reload and screenshots always need one-time approval. Screenshots stay local.
+- Review suspected credentials, instructions embedded in pages and high-risk actions individually. Masking can miss sensitive data. Never provide credentials in tool arguments.
+- Clicking inside the page interrupts automation. Return focus to the DSH conversation, request a new snapshot and approve resuming. Complete login and verification yourself.
+
+See the [tool reference](README.md#工具), [security notes](SECURITY.md) and [verification record](docs/desktop.md) in Chinese.

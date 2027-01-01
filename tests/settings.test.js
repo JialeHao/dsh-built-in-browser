@@ -15,7 +15,7 @@ test('plugin settings reuse the shared DSH Switch and keep preference wiring', t
       return {
         createElement: (type, props, ...children) => ({ type, props, children }),
         useId: () => 'dsh-browser-auto-description',
-        useSyncExternalStore: (subscribe, snapshot) => snapshot(),
+        useSyncExternalStore: (_subscribe, snapshot) => snapshot(),
       }
     }
     if (id === '@deepseek-ai/dsh-client-ui-primitives/client') return { Switch: NativeSwitch }
@@ -75,4 +75,11 @@ test('plugin settings reuse the shared DSH Switch and keep preference wiring', t
   }
   collect(unchecked)
   assert.equal(nextNodes.find(node => node.type === NativeSwitch).props.checked, false)
+
+  globalThis.document = { documentElement: { lang: 'en-US' } }
+  t.after(() => { delete globalThis.document })
+  nodes.length = 0
+  walk(registration.component())
+  assert.match(nodes.find(node => node.type === NativeSwitch).props.label, /send page content/)
+  assert.match(nodes.find(node => node.props?.id === toggle.props.describedBy).children.join(''), /intranet/)
 })

@@ -1,8 +1,10 @@
-import { HIDDEN_EMAIL, Preferences, needsReview, redact } from './preferences.js'
-import { registerSettings } from './settings.js'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
-import { invalidate, isPrivateHost, readReady, prepare, validate, type Action } from './actions.js'
+import { invalidate, isPrivateHost, readReady, prepare, validateURL, type Action } from './actions.js'
+import { BrowserError, ui } from './messages.js'
+import { Preferences, redact } from './preferences.js'
+import { previewImage, review } from './review.js'
+import { registerSettings } from './settings.js'
 import { isMainFrameNavigation, locate, sidebarReader } from './sidebar.js'
 
 export const inject = ['connection', 'workspaces', 'sidebarRight', 'slots']
@@ -15,6 +17,12 @@ interface WorkspaceList {
   subscribe(listener: () => void): () => void
 }
 
+interface Sidebar {
+  commandTarget(element: null): { sessionId: string } | undefined
+  openTabs: { getSnapshot(): readonly { sessionId: string; kind: string }[] }
+  openTab(kind: 'browser', options: { params: { url: string } }): void
+}
+
 // Mirror the desktop guest's storage scope without sending local paths over RPC.
 function workspaceKey(list: WorkspaceList, session: string) {
   const snapshot = list.getSnapshot()
@@ -24,98 +32,134 @@ function workspaceKey(list: WorkspaceList, session: string) {
   return owners.length ? 'cwd:' + owners[0].path : 'session:' + session
 }
 
-interface Sidebar {
-  commandTarget(element: null): { sessionId: string } | undefined
-  openTabs: { getSnapshot(): { sessionId: string; kind: string }[] }
-  openTab(kind: 'browser', options: { params: { url: string } }): void
-}
-
 function currentSession(sidebar: Sidebar) {
   if (!document.hasFocus() || document.visibilityState !== 'visible') return
   return sidebar.commandTarget(null)?.sessionId
 }
 
-// Prevent dialog focus restoration from looking like a manual takeover.
-function parkGuestFocus() {
-  const active = document.activeElement
-  if (active instanceof HTMLElement && active.matches('webview[data-sidebar-browser-frame="webview"]')) active.blur()
+type Target = ReturnType<typeof locate>
+
+interface Request {
+  session: string
+  sessionKey: string
+  signal: AbortSignal
+  lifetime: AbortSignal
+  paused: WeakSet<Element>
+  guest?: Target['view']
+  cancel(): void
+  active(): Promise<boolean>
+  visible(): boolean
+  approve(text: string, privatePage: boolean, oneTime?: boolean, origin?: string): Promise<string | null>
 }
 
-function review(text: string, signal: AbortSignal, action: boolean, preferences: Preferences, sessionKey: string,
-  force = false, gate = false) {
-  const key = action ? 'execute' : 'send'
-  preferences.refresh()
-  // `locked` never offers a session grant; `gate` only asks until the session is trusted.
-  const locked = force || needsReview(key, text)
-  const maskedEmail = text.includes(HIDDEN_EMAIL)
-  if (!locked && (gate ? preferences.trustsPrivatePages(sessionKey) : preferences.enabled(sessionKey, maskedEmail))) return text
-  const dialog = document.createElement('dialog')
-  const label = document.createElement('p')
-  label.textContent = action ? '允许在当前 DSH 右侧栏执行以下操作吗？' : '允许将以下网页文字发送给当前 DSH 会话的模型吗？请先删除敏感内容。'
-  const preview = document.createElement('textarea')
-  preview.readOnly = action
-  preview.rows = action ? 5 : 14
-  preview.cols = 56
-  preview.maxLength = 8000
-  preview.value = text
-  const cancel = document.createElement('button')
-  cancel.textContent = '取消'
-  const send = document.createElement('button')
-  send.textContent = action ? '执行一次' : '发送预览内容'
-  dialog.append(label, preview, document.createElement('br'), cancel, send)
-  const automatic = document.createElement('button')
-  automatic.textContent = '本会话自动执行并发送'
-  if (!locked) {
-    const note = document.createElement('p')
-    note.textContent = gate ? '本机或内网页面需要确认。允许本会话自动执行后，本窗口当前会话也会自动操作其他本机和内网页面，并向模型发送正文和控件列表。可在插件设置中关闭。' :
-      '开启后，本窗口当前会话的后续网页操作和正文发送将自动进行，可能包含私密内容。可在插件设置中恢复确认。'
-    dialog.append(note, automatic)
-  }
-  document.body.append(dialog)
-  parkGuestFocus()
-  return new Promise<string | null>((resolve, reject) => {
-    const stop = () => resolve(null)
-    signal.addEventListener('abort', stop, { once: true })
-    cancel.onclick = stop
-    dialog.oncancel = stop
-    automatic.onclick = event => {
-      if (!event.isTrusted || signal.aborted || locked) return
-      preferences.allowSession(sessionKey, gate)
-      resolve(preview.value)
-    }
-    send.onclick = event => {
-      if (event.isTrusted && !signal.aborted) resolve(preview.value)
-    }
+function monitor(request: Request) {
+  const { signal, cancel } = request
+  let timer: ReturnType<typeof setTimeout>
+  signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
+  async function check() {
+    if (signal.aborted) return
     try {
-      dialog.showModal()
-    } catch (error) {
-      reject(error)
-    }
-  }).finally(() => dialog.remove())
+      if (!request.visible() || !await request.active()) return cancel()
+      if (!signal.aborted) timer = setTimeout(check, 1000)
+    } catch { cancel() }
+  }
+  void check()
 }
 
-function previewImage(data: string, signal: AbortSignal) {
-  const dialog = document.createElement('dialog')
-  const image = document.createElement('img')
-  image.src = data
-  image.alt = '当前右侧栏网页截图，仅在本地显示'
-  image.style.cssText = 'display:block;max-width:80vw;max-height:70vh'
-  const save = document.createElement('a')
-  save.href = data
-  save.download = 'sidebar.png'
-  save.textContent = '保存图片'
-  const done = document.createElement('button')
-  done.textContent = '关闭'
-  dialog.append(image, save, done)
-  document.body.append(dialog)
-  parkGuestFocus()
-  return new Promise<void>(resolve => {
-    const close = () => resolve()
-    signal.addEventListener('abort', close, { once: true })
-    done.onclick = close
-    dialog.oncancel = close
-    dialog.showModal()
-  }).finally(() => dialog.remove())
+// A guest call can outlive its request. Stop waiting without replaying it.
+function cancellable<T>(signal: AbortSignal, start: () => Promise<T>) {
+  return new Promise<T>((resolve, reject) => {
+    signal.throwIfAborted()
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    start().then(resolve, reject)
+  })
+}
+
+async function openTab(request: Request, sidebar: Sidebar, address: string) {
+  const url = validateURL(address)
+  const consent = await request.approve(ui('在新内置标签页打开 ', 'Open in a new sidebar tab ') + url, isPrivateHost(url))
+  if (consent === null || !request.visible()) return null
+  sidebar.openTab('browser', { params: { url } })
+  return ui('已请求打开内置标签页，请读取快照确认加载结果', 'Requested a new sidebar tab. Take a snapshot to verify loading.')
+}
+
+const navigation = new Set<Action['kind']>(['open', 'back', 'forward', 'reload'])
+const oneTime = new Set<Action['kind']>([...navigation, 'select', 'hover', 'press', 'screenshot'])
+
+async function act(request: Request, target: Target, scope: string, action: Action, beginNavigation: () => void) {
+  const { view, url } = target
+  const { signal, paused } = request
+  const operation = prepare(view, action, scope, signal)
+  const privatePage = isPrivateHost(action.kind === 'open' ? action.url : url) || !!operation.destination
+  const consent = await request.approve(operation.prompt, privatePage, paused.has(view) || oneTime.has(action.kind))
+  if (consent === null || !request.visible()) return null
+  if (navigation.has(action.kind)) beginNavigation()
+  paused.delete(view)
+  const result = await cancellable<unknown>(signal, operation.run)
+  if (action.kind === 'screenshot') {
+    if (typeof result !== 'string' || !result.startsWith('data:image/png;base64,') ||
+        !request.visible() || !await request.active() || !request.visible()) return null
+    await previewImage(result, signal, view)
+    return request.visible() ? ui('已在本地预览截图，图片未发送给模型', 'Previewed locally. No image was sent to the model.') : null
+  }
+  if (action.kind === 'wait' && !request.visible()) return null
+  return ui('已执行一次，请读取新快照确认结果', 'Ran once. Take a new snapshot to verify the result.')
+}
+
+async function snapshot(request: Request, { view, url }: Target, scope: string) {
+  const { session, signal, lifetime, paused } = request
+  let accept: (() => void) | undefined
+  const read = sidebarReader(document, async guest => {
+    const result = await readReady(guest, scope, lifetime, signal, request.visible)
+    accept = result.accept
+    return result.text
+  })
+  const text = await cancellable(signal, () => read(session, signal))
+  if (!request.visible()) return null
+  const approved = await request.approve(text, isPrivateHost(url), paused.has(view), new URL(url).origin)
+  if (approved === null || !request.visible()) return null
+  paused.delete(view)
+  accept?.()
+  return redact(approved).slice(0, 8000)
+}
+
+function dispatch(request: Request, sidebar: Sidebar, action?: Action) {
+  const { session, sessionKey, signal, cancel, visible: inSession } = request
+  const hasBrowser = () => sidebar.openTabs.getSnapshot().some(tab => tab.sessionId === session && tab.kind === 'browser')
+  if (action?.kind === 'open' && !hasBrowser()) {
+    request.visible = () => inSession() && !hasBrowser()
+    return openTab(request, sidebar, action.url)
+  }
+
+  const target = locate(document, session)
+  const { view, url, lease, partition } = target
+  request.guest = view
+  const scope = JSON.stringify([sessionKey, lease, partition, url])
+  request.visible = () => {
+    if (!inSession()) return false
+    const current = locate(document, session)
+    return current.view === view && current.url === url && current.lease === lease && current.partition === partition
+  }
+  for (const event of ['render-process-gone', 'focus', 'pointerdown', 'destroyed']) {
+    view.addEventListener(event, cancel, { signal })
+  }
+  const onNavigation = (event: Event) => {
+    if (isMainFrameNavigation(event)) cancel()
+  }
+  view.addEventListener('did-start-navigation', onNavigation, { signal })
+  if (!action) return snapshot(request, target, scope)
+  // Keep watching for unexpected reloads until the last check before navigation.
+  return act(request, target, scope, action, () => {
+    view.removeEventListener('did-start-navigation', onNavigation)
+    request.visible = inSession
+  })
+}
+
+function failure(error: unknown, action?: Action) {
+  if (error instanceof BrowserError) return error.message
+  return action
+    ? ui('操作未能确认，请检查右侧栏和宿主版本，重新读取快照后核实结果', 'Check the sidebar and desktop version. Take a new snapshot before retrying.')
+    : ui('快照不可用，请确认当前会话右侧栏只有一个已加载的网页', 'Snapshot unavailable. Keep one loaded page visible in the current sidebar.')
 }
 
 export function apply(ctx: Context) {
@@ -127,179 +171,96 @@ export function apply(ctx: Context) {
   const sidebar = ctx.get('sidebarRight') as Sidebar
   const preferences = new Preferences()
   registerSettings(ctx.get('slots') as Parameters<typeof registerSettings>[0], preferences)
-  const activeSession = () => currentSession(sidebar)
 
   ctx.effect(() => {
-    const lifetime = new AbortController()
-    window.addEventListener('storage', () => preferences.refresh(), { signal: lifetime.signal })
+    const lifetimeController = new AbortController()
+    const lifetime = lifetimeController.signal
+    window.addEventListener('storage', () => preferences.refresh(), { signal: lifetime })
     const paused = new WeakSet<Element>()
     function takeover(event: Event) {
       const target = event.target
       if (!(target instanceof HTMLElement) || !target.matches('webview[data-sidebar-browser-frame="webview"]')) return
       paused.add(target)
-      invalidate(target as ReturnType<typeof locate>['view'])
+      invalidate(target as Target['view'])
     }
     for (const event of ['pointerdown', 'focus']) {
-      document.addEventListener(event, takeover, { capture: true, signal: lifetime.signal })
+      document.addEventListener(event, takeover, { capture: true, signal: lifetime })
     }
     async function call(method: string, payload: object) {
       const result = await connection.rpc.call('/dsh-built-in-browser-v1', method, payload,
-        AbortSignal.any([lifetime.signal, AbortSignal.timeout(5000)]))
+        AbortSignal.any([lifetime, AbortSignal.timeout(5000)]))
       if (!result.ok) throw new Error(result.error.message)
       return result.value
     }
-    let previousSession: string | undefined
-    async function poll() {
-      const session = activeSession()
-      if (connection.state.getSnapshot() !== 'connected') return
-      if (previousSession && previousSession !== session) {
-        await call('leave', { session: previousSession })
-      }
-      previousSession = session
-      if (!session || activeSession() !== session) return
-      const key = workspaceKey(list, session)
-      if (!key) return
-      const response = await call('poll', { session })
-      const job = typeof response === 'string'
-        ? { id: response }
-        : response as { id: string; action?: Action }
-      if (!job) return
-      const { id, action } = job
-      if (typeof id !== 'string') return
-      const request = new AbortController()
+    async function execute(session: string, key: string, id: string, action?: Action) {
+      const controller = new AbortController()
       const deadline = AbortSignal.timeout(29000)
-      const signal = AbortSignal.any([request.signal, lifetime.signal, deadline])
-      const cancel = () => request.abort()
+      const signal = AbortSignal.any([controller.signal, lifetime, deadline])
       const sessionKey = JSON.stringify([key, session])
-      const confirm = (content: string, isAction: boolean, resume = false, gate = false) =>
-        review(content, signal, isAction, preferences, sessionKey,
-          resume || action?.kind === 'select' || action?.kind === 'hover' || action?.kind === 'screenshot' || action?.kind === 'press' || action?.kind === 'reload' ||
-          action?.kind === 'back' || action?.kind === 'forward', gate)
+      const request: Request = {
+        session, sessionKey, lifetime, signal, paused,
+        cancel: () => controller.abort(),
+        active: async () => await call('active', { session, id }) === true,
+        visible: () => !signal.aborted && currentSession(sidebar) === session && workspaceKey(list, session) === key,
+        async approve(text, privatePage, oneTime = false, origin) {
+          const consent = await review(text, {
+            signal, preferences, sessionKey, permission: action ? 'execute' : 'send', privatePage, oneTime, origin, guest: request.guest,
+          })
+          if (!consent || !request.visible() || !await request.active() || !request.visible()) return null
+          if (consent.grant) preferences.allowSession(sessionKey, privatePage)
+          return consent.text
+        },
+      }
       let text: string | null = null
       let failed = false
       try {
-        signal.throwIfAborted()
-        if (activeSession() !== session || workspaceKey(list, session) !== key) return
+        if (!request.visible()) return
         const unsubscribe = list.subscribe(() => {
-          if (workspaceKey(list, session) !== key) cancel()
+          if (workspaceKey(list, session) !== key) request.cancel()
         })
         signal.addEventListener('abort', unsubscribe, { once: true })
-        window.addEventListener('blur', cancel, { signal })
-        const hasBrowser = () => sidebar.openTabs.getSnapshot().some(tab =>
-          tab.sessionId === session && tab.kind === 'browser')
-        let monitorTimer: ReturnType<typeof setTimeout>
-        signal.addEventListener('abort', () => clearTimeout(monitorTimer), { once: true })
-        let targetVisible = () => true
-        const monitor = async () => {
-          if (signal.aborted) return
-          try {
-            if (activeSession() !== session || !targetVisible() || !await call('active', { session, id })) return cancel()
-            if (!signal.aborted) monitorTimer = setTimeout(monitor, 1000)
-          } catch { cancel() }
-        }
-        void monitor()
-        if (action?.kind === 'open' && !hasBrowser()) {
-          validate(action)
-          const consent = await confirm('在新内置标签页打开 ' + action.url, true, false, isPrivateHost(action.url))
-          if (consent === null || !await call('active', { session, id })) return
-          if (signal.aborted || activeSession() !== session || hasBrowser()) return
-          sidebar.openTab('browser', { params: { url: action.url } })
-          text = '已请求打开内置标签页，请读取快照确认加载结果'
-          return
-        }
-        const { view, url, lease, partition } = locate(document, session)
-        const scope = JSON.stringify([sessionKey, lease, partition, url])
-        const stillCurrent = () => {
-          if (signal.aborted || activeSession() !== session || workspaceKey(list, session) !== key) return false
-          const current = locate(document, session)
-          return current.view === view && current.url === url && current.lease === lease && current.partition === partition
-        }
-        targetVisible = stillCurrent
-        const resume = paused.has(view)
-        view.addEventListener('render-process-gone', cancel, { signal })
-        view.addEventListener('focus', cancel, { signal })
-        view.addEventListener('pointerdown', cancel, { signal })
-        const mainFrameNavigation = (event: Event) => {
-          if (isMainFrameNavigation(event)) cancel()
-        }
-        if (!action || !['open', 'back', 'forward', 'reload'].includes(action.kind)) view.addEventListener('did-start-navigation', mainFrameNavigation, { signal })
-        view.addEventListener('destroyed', cancel, { signal })
-        if (action) {
-          const operation = prepare(view, action, scope, signal)
-          // Navigation is judged by where it goes; everything else by the page it acts on.
-          const gate = isPrivateHost(action.kind === 'open' ? action.url : url) || !!operation.destination
-          const approved = await confirm(operation.prompt, true, resume, gate)
-          if (approved === null || !await call('active', { session, id })) return
-          if (!stillCurrent()) return
-          if (['open', 'back', 'forward', 'reload'].includes(action.kind)) targetVisible = () => true
-          paused.delete(view)
-          const image = await new Promise<string | void>((resolve, reject) => {
-            signal.addEventListener('abort', () => reject(signal.reason), { once: true })
-            operation.run().then(resolve, reject)
-          })
-          if (action.kind === 'screenshot') {
-            if (!image || !stillCurrent() || !await call('active', { session, id }) || !stillCurrent()) return
-            await previewImage(image, signal)
-            if (stillCurrent()) text = '已在本地预览截图，图片未发送给模型'
-            return
-          }
-          if (action.kind === 'wait' && !stillCurrent()) return
-          text = '已执行一次，请读取新快照确认结果'
-          return
-        }
-        let accept: (() => void) | undefined
-        const read = sidebarReader(document, async target => {
-          const result = await readReady(target, scope, lifetime.signal, signal, stillCurrent)
-          accept = result.accept
-          return result.text
-        })
-        const snapshot = await new Promise<string>((resolve, reject) => {
-          signal.addEventListener('abort', () => reject(signal.reason), { once: true })
-          read(session, signal).then(resolve, reject)
-        })
-        signal.throwIfAborted()
-        const approved = await confirm(snapshot, false, resume, isPrivateHost(url))
-        if (approved === null || !await call('active', { session, id })) return
-        if (stillCurrent()) {
-          paused.delete(view)
-          accept?.()
-          text = redact(approved)
-        }
+        window.addEventListener('blur', request.cancel, { signal })
+        monitor(request)
+        text = await dispatch(request, sidebar, action)
       } catch (error) {
-        if (!signal.aborted && !action && error instanceof Error) {
+        if (!signal.aborted) {
           failed = true
-          text = ['页面仍在加载，请稍后重新读取快照，勿重复提交', '请在右侧栏手动完成登录或验证，再重新读取快照'].includes(error.message)
-            ? error.message : '快照不可用，请确认当前会话右侧栏只有一个已加载的网页'
-        } else if (!signal.aborted && action && error instanceof Error) {
-          failed = true
-          text = error.message === '快照已失效'
-            ? '当前快照没有此编号，请重新读取并使用新编号'
-            : error.message === '元素已变化或不可操作'
-              ? '网页内容或控件已变化，操作未执行，请重新读取快照'
-            : ['没有上一页', '没有下一页', '截图为空'].includes(error.message)
-              ? error.message : '操作未能确认，请检查右侧栏和宿主版本，重新读取快照后核实结果'
+          text = failure(error, action)
         }
       } finally {
         if (deadline.aborted && signal.reason === deadline.reason) {
           failed = true
-          text = '内置浏览器请求超时，请先核对页面状态，勿重复提交'
+          text = ui('内置浏览器请求超时，请先核对页面状态，勿重复提交', 'Request timed out. Check the page before trying again.')
         }
-        cancel()
-        if (!lifetime.signal.aborted) await call('reply', { session, id, text, failed })
+        request.cancel()
+        if (!lifetime.aborted) await call('reply', { session, id, text, failed })
       }
+    }
+    let previousSession: string | undefined
+    async function poll() {
+      const session = currentSession(sidebar)
+      if (connection.state.getSnapshot() !== 'connected') return
+      if (previousSession && previousSession !== session) await call('leave', { session: previousSession })
+      previousSession = session
+      if (!session || currentSession(sidebar) !== session) return
+      const key = workspaceKey(list, session)
+      if (!key) return
+      const response = await call('poll', { session })
+      const job = typeof response === 'string' ? { id: response } : response as { id: string; action?: Action } | null
+      if (typeof job?.id === 'string') await execute(session, key, job.id, job.action)
     }
     let timer: ReturnType<typeof setTimeout>
     async function tick() {
       try {
         await poll()
       } catch {
-        // A disconnected client retries on the next tick without logging page content.
+        // Retry on the next tick without logging page content.
       }
-      if (!lifetime.signal.aborted) timer = setTimeout(tick, 1000)
+      if (!lifetime.aborted) timer = setTimeout(tick, 1000)
     }
     void tick()
     return () => {
-      lifetime.abort()
+      lifetimeController.abort()
       clearTimeout(timer)
     }
   }, 'sidebar: desktop requests')

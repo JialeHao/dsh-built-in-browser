@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-- 当前声明的宿主为 DSH Desktop 0.4.0-rc.2（1.0.4），依据是源码逐文件核对，未在 0.4.0-rc.2 上实测。
+- 插件 1.0.4 待发布，仅声明支持 DSH Desktop 0.4.0-rc.2。已核对本机安装包和官方接口，完成 79 项自动化测试及 macOS 上的 Electron 侧栏组件集成。正式 DSH 0.4.0-rc.2 端到端验收仍待完成。
 - 最近一次正式桌面端实测是 1.0.0 在 macOS / 0.3.0-rc.4 上的验收（见下文）。Windows、Linux、多窗口、崩溃恢复与长期稳定性始终未实测。
 - 下文按时间顺序追加，早期小节描述的是当时的原型状态，不代表当前实现；与本节冲突时以本节为准。
 
@@ -159,5 +159,25 @@ macOS 15.8.4 arm64 的补充验收使用原生插件管理、原生 Agent 和右
   - 右侧栏：`ui-sidebar-right` 有较大重构（`service.ts`、`SidebarRight.tsx`、`stores.ts`、新增 session-views 与 seat）。插件依赖的 `data-sidebar-right-session/-open/-panel/-tab` 与 `data-dockkit-float` 在两个标签中出现次数一致；`sidebarRight.commandTarget(element)`、`openTabs`、`openTab(kind, { params })` 的签名与实现逻辑不变；`BROWSER_KIND` 仍为 `browser`，标签参数仍含 `url`。
   - 工作区：`@deepseek-ai/dsh-api-workspace-controller` 仍是带 `dsh.client` 清单的客户端模块并提供 `workspaces` 服务；`workspaces.list.getSnapshot()` 仍返回 `{ items, phase, … }`，`WorkspaceView.path` 与 `sessionIds` 保留。宿主对未知的 `dsh.client.inject` 包名静默跳过，因此清单中的 inject 条目保持不变，并新增测试锁定。
 - 0.4 的客户端类型包新增了对 cordis `Context` 的 `connection` 增强，与宿主句柄类型不再重叠；`src/index.ts` 的 `ctx.get('connection')` 断言改为经 `unknown` 中转。仅类型层面，运行时不变，`dist` 只多一行注释。
-- 2027-01-01 执行 `npm test`：55 项自动化测试全部通过；`npm audit --registry=https://registry.npmjs.org/` 报告 0 个漏洞；`npm pack --dry-run` 包含全部构建产物。本机只有 Node.js 26.15.1，Release 工作流会在发布前以 Node.js 24 重新执行同一套检查。
-- 未在 0.4.0-rc.2 上重新执行 Electron 集成或正式桌面端实测。右侧栏重构后的 `commandTarget(null)` 回退、`openTab` 创建标签、浮动面板定位等行为只核对了源码签名，未实测。正式桌面端验收沿用 1.0.0 在 0.3.0-rc.4 上的记录；Windows、Linux、多窗口、崩溃恢复等未验证范围不变。
+- 兼容性提交 `30b8e0e` 最初用 Node.js 26.15.1 通过 55 项测试、依赖审计和打包预览。后续构建切换到 Node.js 24，结果见下文。
+
+## 1.0.4 页面控制与确认（2027-01-01）
+
+### 宿主接口与自动化
+
+- 对照 [DSH 0.4.0-rc.2 的官方发布记录](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.2)和本机应用包，确认桌面版本、WebView 标记和分区、工作区归属、侧栏标签列表与打开接口、设置开关及宿主文档语言。未改动宿主。
+- macOS arm64，Node.js 24.24.0、npm 11.21.3。执行 `npm ci`、`npm test`，通过 Biome、TypeScript、构建和 79 项测试。npm 官方源审计报告 0 个已知漏洞。
+- jsdom 和模拟宿主覆盖两种模式的打开、读取、输入、点击和复读，以及失效编号、模态框恢复焦点、内网授权、工作区与会话隔离、操作取消、审批期间重新导航、停用清理、本地截图、敏感内容和截断边界。测试通过模拟的可信按钮回调验证授权逻辑。
+
+### Electron 组件集成
+
+使用与本机 DSH 同版的 Electron 44.11.5，下载包的 SHA-256 与官方 npm 包内校验值一致。临时驱动加载安装包内未改动的 `ElectronWebviewPresentation` 和本次构建的 `dist/client.js`，使用真实 WebView、原生对话框和隔离的内存测试页面。侧栏服务、工作区、请求和回复由测试驱动模拟。未连接系统浏览器、调试端口或真实模型。
+
+1. 自动和逐次确认两种模式均完成新标签打开、快照、填写 DeepSeek、点击搜索和复读。页面记录了一次指针按下，结果包含输入值，重用旧编号被拒绝。
+2. WebView 获得焦点时，宿主文档报告失焦。首次保留网页焦点等待确认时没有领取请求。点回宿主区域后重新读取，自动模式出现单次恢复确认，两种模式确认后均返回快照。没有放宽前台限制。
+3. 手动模式拒绝刷新后未继续操作。模拟切换会话使待确认请求中止。停用客户端后，页面仍连接，测试请求不再被领取。
+4. 测试期间 Chromium 输出过 Widget 消息被拒绝的诊断，两组最终断言均通过。该诊断的成因未确认。
+
+### 正式桌面端待验收
+
+使用正式 DSH 0.4.0-rc.2 的插件管理安装候选包，重启后核对开关。用原生会话复测新建标签、替换已有网页、内网授权、手动接管后恢复、敏感操作拒绝、停止生成、会话和窗口切换、卸载后页面保留及工具注销。另需核对浮动面板和多工作区。正式桌面安全路径确认前暂不发布。

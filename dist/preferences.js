@@ -53,7 +53,8 @@ export class Preferences {
         this.notify();
     }
     notify() {
-        this.listeners.forEach(listener => listener());
+        for (const listener of this.listeners)
+            listener();
     }
     setDefault(value) {
         this.automatic = value;
@@ -77,7 +78,12 @@ const ACTION_REVIEW = [
 ];
 const PROMPT_INJECTION = /\b(?:ignore|disregard|forget|override|bypass)\b[\s\S]{0,40}\b(?:instructions?|prompts?|rules?|guidance)\b|(?:忽略|无视|绕过)[\s\S]{0,10}(?:指令|提示词?|规则|要求|命令|限制)|(?:system|developer)\s+prompt/i;
 const CREDENTIAL_LINE = /(?:\b(?:set-cookie|cookie|authorization|(?:access[_-]?|refresh[_-]?)?token|password|passcode|api[_ -]?key|secret|session[_ -]?id)|密码|验证码|校验码|动态码|令牌|会话\s*(?:id|标识)|一次性(?:密码|验证码))["']?\s*[:：=]\s*[^\r\n]*/gi;
-const SPACED_SECRET = /(?:短信|邮件|邮箱|动态|校验|安全)?验证码(?:\s*(?:是|为|[:：=]))?\s*[A-Za-z0-9_-]{3,}|(?:密码|口令)(?:\s*(?:是|为|[:：=]))\s*[A-Za-z0-9_.@-]{3,}|\b(?:one[ -]?time|verification|confirmation|security|pass)\s*(?:code|pin|password)\b(?!\s+will\s+be\s+sent\b)(?:\s*(?:is\b|[:：=]))?\s*[A-Za-z0-9_-]{3,}|\b(?:otp|passcode|password|passphrase)\b\s*(?:is\b|[:：=])?\s*[A-Za-z0-9_.@-]{3,}/gi;
+const SPACED_SECRETS = [
+    /(?:短信|邮件|邮箱|动态|校验|安全)?验证码(?:\s*(?:是|为|[:：=]))?\s*[A-Za-z0-9_-]{3,}/gi,
+    /(?:密码|口令)(?:\s*(?:是|为|[:：=]))\s*[A-Za-z0-9_.@-]{3,}/gi,
+    /\b(?:one[ -]?time|verification|confirmation|security|pass)\s*(?:code|pin|password)\b(?!\s+will\s+be\s+sent\b)(?:\s*(?:is\b|[:：=]))?\s*[A-Za-z0-9_-]{3,}/gi,
+    /\b(?:otp|passcode|password|passphrase)\b\s*(?:is\b|[:：=])?\s*[A-Za-z0-9_.@-]{3,}/gi,
+];
 const SECRET_VALUE = /\bbearer\s+\S+|(?:sk-|ghp_|github_pat_|xox[baprs]-)[\w-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.[\w-]+|eyJ[\w.-]{16,}/gi;
 const EMAIL_ADDRESS = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 export function needsReview(key, text) {
@@ -87,11 +93,10 @@ export function needsReview(key, text) {
     return text.includes(REDACTED) || text.includes(HIDDEN_EMAIL) || redact(text) !== text || ACTION_REVIEW.some(rule => rule.test(text));
 }
 export function redact(text, emailMask = REDACTED) {
-    return text
-        .replace(CREDENTIAL_LINE, REDACTED)
-        .replace(SPACED_SECRET, REDACTED)
-        .replace(SECRET_VALUE, REDACTED)
-        .replace(EMAIL_ADDRESS, emailMask);
+    let result = text.replace(CREDENTIAL_LINE, REDACTED);
+    for (const rule of SPACED_SECRETS)
+        result = result.replace(rule, REDACTED);
+    return result.replace(SECRET_VALUE, REDACTED).replace(EMAIL_ADDRESS, emailMask);
 }
 // Keep a complete marker at the edge so the approval check also sees it.
 export function snapshotExcerpt(text, limit) {

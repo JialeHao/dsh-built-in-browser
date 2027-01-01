@@ -4,6 +4,8 @@ import { JSDOM } from 'jsdom'
 import { sidebarReader } from '../dist/sidebar.js'
 import { snapshotTool } from '../dist/tool.js'
 
+const read = view => view.executeJavaScript('document.body?.innerText')
+
 function fixture() {
   const { window } = new JSDOM(`
     <div data-sidebar-right-session="current" data-sidebar-right-panel="push" data-sidebar-right-open="true">
@@ -16,7 +18,7 @@ function fixture() {
   view.checkVisibility = () => true
   view.getURL = () => 'https://example.org/'
   const controller = new AbortController()
-  const tool = snapshotTool(sidebarReader(window.document))
+  const tool = snapshotTool(sidebarReader(window.document, read))
   const run = () => tool.execute({}, {
     agent: { session: { id: 'current' } }, signal: controller.signal,
   })
@@ -89,7 +91,7 @@ test('reads a visible floating browser while the docked column is collapsed', as
   view.checkVisibility = () => true
   view.getURL = () => 'https://example.org/'
   view.executeJavaScript = async () => 'floating page'
-  const tool = snapshotTool(sidebarReader(window.document))
+  const tool = snapshotTool(sidebarReader(window.document, read))
   const result = await tool.execute({}, {
     agent: { session: { id: 'current' } }, signal: new AbortController().signal,
   })

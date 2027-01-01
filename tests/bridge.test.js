@@ -55,6 +55,7 @@ for (const action of ['cancel', 'dispose']) {
 
 test('all thirteen tools register through the host', () => {
   const { tools, dispose } = setup()
+  for (const tool of tools.values()) assert.equal(tool.timeoutMs, 35000)
   assert.deepEqual([...tools.keys()].sort(), 'back click forward hover open press reload screenshot scroll select snapshot type wait'.split(' ').map(name => 'browser_' + name))
   dispose()
 })
@@ -229,8 +230,22 @@ async function clientFixture(t, url) {
   const buttons = () => [...open().querySelectorAll('button')]
   // jsdom cannot mark a dispatched event trusted; call the handlers the way a click would.
   const press = label => buttons().find(button => button.textContent === label).onclick({ isTrusted: true })
-  return { window, guest, run, shown, open, buttons, press, tabs, opened, sidebar, workspaces, stopClient }
+  return { window, guest, run, shown, open, buttons, press, tabs, opened, sidebar, workspaces, stopClient, dispose }
 }
+
+test('disabling during confirmation closes the dialog and leaves the guest intact', async t => {
+  const { guest, run, open, stopClient, dispose } = await clientFixture(t, 'http://localhost/')
+  let loads = 0
+  guest.loadURL = () => { loads++ }
+  const pending = run('browser_open', { url: 'https://example.net/' })
+  await waitFor(open)
+  stopClient()
+  dispose()
+  await assert.rejects(pending, /停用/)
+  assert.equal(open(), null)
+  assert.equal(loads, 0)
+  assert.equal(guest.isConnected, true)
+})
 
 test('a private host gates automatic snapshots until the session is trusted', async t => {
   const { run, shown, open, buttons, press } = await clientFixture(t, 'http://127.0.0.1:8080/admin')
@@ -264,19 +279,24 @@ test('masked contact details allow an explicit grant, credentials still require 
   assert.equal(await second, '[敏感内容已隐藏]')
 })
 
-test('automatic navigation to a private host asks first; public navigation stays automatic', async t => {
+test('replacing a loaded page always requires confirmation, including on a public host', async t => {
   const { guest, run, shown, open, press } = await clientFixture(t, 'https://example.org/')
   const loaded = []
   guest.loadURL = async url => { loaded.push(url) }
   const gated = run('browser_open', { url: 'http://192.168.1.5/admin' })
   await waitFor(open)
   assert.match(open().querySelector('textarea').value, /打开 http:\/\/192\.168\.1\.5\/admin/)
+  assert.match(open().querySelector('textarea').value, /未保存/)
   assert.equal(open().querySelector('textarea').readOnly, true)
   press('执行一次')
   assert.equal(await gated, '已执行一次，请读取新快照确认结果')
-  assert.equal(await run('browser_open', { url: 'https://example.com/' }), '已执行一次，请读取新快照确认结果')
+  const next = run('browser_open', { url: 'https://example.com/' })
+  await waitFor(open)
+  assert.equal(open().querySelectorAll('button').length, 2)
+  press('执行一次')
+  assert.equal(await next, '已执行一次，请读取新快照确认结果')
   assert.deepEqual(loaded, ['http://192.168.1.5/admin', 'https://example.com/'])
-  assert.equal(shown.length, 1)
+  assert.equal(shown.length, 2)
 })
 
 test('a dialog parks focus the guest held so approval is not read as a takeover', async t => {
@@ -291,6 +311,81 @@ test('a dialog parks focus the guest held so approval is not read as a takeover'
   press('发送预览内容')
   assert.equal(await pending, 'private sample')
   assert.notEqual(window.document.activeElement, guest)
+})
+
+test('English desktop dialogs follow the host language, and screenshots stay local', async t => {
+  const { guest, window, run, open, press } = await clientFixture(t, 'https://example.org/')
+  window.document.documentElement.lang = 'en-US'
+  const data = 'data:image/png;base64,AAAA'
+  guest.capturePage = async () => ({ isEmpty: () => false, toDataURL: () => data })
+  const result = run('browser_screenshot')
+  await waitFor(open)
+  assert.match(open().querySelector('textarea').value, /local preview/)
+  press('Run once')
+  await waitFor(() => open()?.querySelector('img'))
+  assert.equal(open().querySelector('img').src, data)
+  assert.equal(open().querySelector('a').download, 'sidebar.png')
+  press('Close')
+  assert.equal(await result, 'Previewed locally. No image was sent to the model.')
+  assert.equal(open(), null)
+})
+
+test('actions report safe recovery advice without exposing raw guest errors', async t => {
+  const { guest, run } = await clientFixture(t, 'https://example.org/')
+  const scroll = () => run('browser_scroll', { pixels: 25 })
+  guest.hidden = true
+  await assert.rejects(scroll(), /只显示一个网页/)
+  guest.hidden = false
+  guest.getURL = () => 'about:blank'
+  await assert.rejects(scroll(), /HTTP\(S\)/)
+  guest.getURL = () => 'https://example.org/'
+  guest.executeJavaScript = async () => { throw new Error('confidential guest failure') }
+  await assert.rejects(scroll(), error => !/confidential/.test(error.message) && /核实结果/.test(error.message))
+  guest.setAttribute('partition', 'other')
+  await assert.rejects(scroll(), /核对 DSH 版本/)
+})
+
+test('a same-URL reload during approval cancels replacement of the current page', async t => {
+  const { guest, window, run, open } = await clientFixture(t, 'https://example.org/')
+  let loaded = false
+  guest.loadURL = () => { loaded = true }
+  const pending = run('browser_open', { url: 'https://example.net/' })
+  await waitFor(open)
+  guest.dispatchEvent(new window.Event('did-start-navigation'))
+  await assert.rejects(pending, /取消/)
+  assert.equal(loaded, false)
+  assert.equal(open(), null)
+})
+
+test('a stale approval after a session change does not leave a private grant behind', async t => {
+  const { sidebar, run, open, press } = await clientFixture(t, 'http://localhost/')
+  const pending = run()
+  await waitFor(open)
+  sidebar.session = 's2'
+  press('本会话自动执行并发送')
+  await assert.rejects(pending, /取消/)
+  sidebar.session = 's1'
+  const next = run()
+  await waitFor(open)
+  press('取消')
+  await assert.rejects(next, /取消/)
+})
+
+test('public manual grants cannot silently follow a private link', async t => {
+  const { guest, window, run, open, press } = await clientFixture(t, 'https://example.org/')
+  window.localStorage.setItem('dsh-built-in-browser.auto.enabled', 'false')
+  guest.executeJavaScript = async () => ({
+    items: [{ key: 'id:1', label: 'a View', destination: 'http://localhost:3000' }], text: 'Article',
+  })
+  const first = run()
+  await waitFor(open)
+  press('本会话自动执行并发送')
+  const ref = (await first).match(/e\d+/)[0]
+  const next = run('browser_click', { ref })
+  await waitFor(open)
+  assert.match(open().querySelector('textarea').value, /链接目标 http:\/\/localhost:3000/)
+  press('取消')
+  await assert.rejects(next, /取消/)
 })
 
 test('a new private tab needs consent and a competing tab prevents dispatch', async t => {
