@@ -248,8 +248,8 @@ const waitFor = async condition => {
 }
 
 /** Exercise the real bundle and host RPC with a simulated sidebar and guest. */
-async function clientFixture(t, url, timers) {
-  const { run, call, dispose } = setup()
+async function clientFixture(t, url, timers, host = setup(), peer = 'local') {
+  const { run, call, dispose } = host
   t.after(dispose)
   const { window } = new JSDOM(
     `
@@ -294,7 +294,7 @@ async function clientFixture(t, url, timers) {
     rpc: {
       call: (path, method, payload) => {
         assert.equal(path, '/dsh-built-in-browser-v1')
-        return call(method, payload)
+        return call(method, payload, 'owner', peer)
       },
     },
   }
@@ -364,6 +364,56 @@ async function clientFixture(t, url, timers) {
     mounted,
   }
 }
+
+test('a session grant stays in its own window and a background window cannot read the page', async t => {
+  const host = setup()
+  const first = await clientFixture(t, 'http://localhost/', undefined, host, 'first')
+  const grant = host.run()
+  await waitFor(first.open)
+  first.press('本会话自动执行并发送')
+  await grant
+  let left = false
+  const call = first.connection.rpc.call
+  first.connection.rpc.call = (...args) => {
+    if (args[1] === 'leave') left = true
+    return call(...args)
+  }
+  first.window.document.hasFocus = () => false
+  first.window.dispatchEvent(new first.window.Event('blur'))
+  await waitFor(() => left)
+  const second = await clientFixture(t, 'http://localhost/', undefined, host, 'second')
+  let reads = 0
+  first.guest.executeJavaScript = async () => {
+    reads++
+    return { items: [], text: 'wrong window' }
+  }
+  second.guest.executeJavaScript = async () => ({ items: [], text: 'second window' })
+  const request = host.run()
+  await waitFor(second.open)
+  assert.equal(first.open(), null)
+  second.press('发送预览内容')
+  assert.equal(await request, 'second window')
+  assert.equal(reads, 0)
+})
+
+test('a claim arriving after switching away and back cannot start a page operation', async t => {
+  const { run, sidebar, connection, guest } = await clientFixture(t, 'https://example.org/')
+  const call = connection.rpc.call
+  let reads = 0
+  guest.executeJavaScript = async () => {
+    reads++
+  }
+  connection.rpc.call = async (...args) => {
+    const response = await call(...args)
+    if (args[1] === 'poll' && response.value) {
+      sidebar.switchTo('s2')
+      sidebar.switchTo('s1')
+    }
+    return response
+  }
+  await assert.rejects(run(), /取消/)
+  assert.equal(reads, 0)
+})
 
 test('duplicate workspace ownership prevents a claim and cancels an outstanding approval', async t => {
   const { guest, run, open, workspaces, changes } = await clientFixture(t, 'http://localhost/')
