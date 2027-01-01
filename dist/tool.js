@@ -1,5 +1,6 @@
 import { validate } from './actions.js';
 import { defineTool } from '@deepseek-ai/dsh-tools';
+import { BrowserError, hostText } from './messages.js';
 // Give the host's 30 s request budget time to report its own timeout first.
 const timeoutMs = 35000;
 export function snapshotTool(read) {
@@ -15,7 +16,7 @@ export function snapshotTool(read) {
         async execute(_args, exec) {
             const session = exec.agent?.session.id;
             if (!session)
-                throw new Error('缺少 DSH 会话');
+                throw new Error(hostText(undefined, '缺少 DSH 会话', 'Open a DSH session first.'));
             exec.signal.throwIfAborted();
             const result = await read(session, exec.signal);
             exec.signal.throwIfAborted();
@@ -23,7 +24,7 @@ export function snapshotTool(read) {
         },
     });
 }
-export function actionTools(send) {
+export function actionTools(send, languageFor) {
     const output = {
         schema: { type: 'string' },
         render: (_args, value) => [{ type: 'text', text: value }],
@@ -32,9 +33,18 @@ export function actionTools(send) {
     function dispatch(exec, action) {
         const session = exec.agent?.session.id;
         if (!session)
-            throw new Error('缺少 DSH 会话');
+            throw new Error(hostText(undefined, '缺少 DSH 会话', 'Open a DSH session first.'));
         exec.signal.throwIfAborted();
-        return send(session, exec.signal, validate(action));
+        let valid;
+        try {
+            valid = validate(action);
+        }
+        catch (error) {
+            if (error instanceof BrowserError)
+                throw new Error(hostText(languageFor(session), error.zh, error.en));
+            throw error;
+        }
+        return send(session, exec.signal, valid);
     }
     return [
         defineTool({

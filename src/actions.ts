@@ -1,5 +1,5 @@
 import { redact, snapshotExcerpt } from './preferences.js'
-import { BrowserError, ui } from './messages.js'
+import { BrowserError, language, ui } from './messages.js'
 import { isMainFrameNavigation, type locate } from './sidebar.js'
 
 type ElementAction =
@@ -83,7 +83,7 @@ export function isPrivateHost(url: string) {
 }
 
 // Runs inside the guest. Keep this function self-contained and pass data as JSON.
-function page(request?: { key: string; action: ElementAction }) {
+function page(english: boolean, request?: { key: string; action: ElementAction }) {
   const visible = (el: Element) => !el.closest('[hidden],[inert]') &&
     el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
   // biome-ignore lint/performance/useDomNodeTextContent: textContent would expose hidden descendants and script text.
@@ -140,11 +140,11 @@ function page(request?: { key: string; action: ElementAction }) {
     const checked = element instanceof HTMLInputElement && ['checkbox', 'radio'].includes(element.type)
       ? String(element.checked) : element.getAttribute('aria-checked') ?? element.getAttribute('aria-selected')
     const state = element instanceof HTMLSelectElement
-      ? ' 选项 ' + Array.from({ length: Math.min(element.options.length, 30) }, (_, i) => {
+      ? (english ? ' Options ' : ' 选项 ') + Array.from({ length: Math.min(element.options.length, 30) }, (_, i) => {
         const o = element.options[i]
-        return (o.selected ? '✓' : '') + (o.matches(':disabled') ? '禁用 ' : '') + o.label
+        return (o.selected ? '✓' : '') + (o.matches(':disabled') ? (english ? 'Disabled ' : '禁用 ') : '') + o.label
       }).join(' / ')
-      : checked === 'true' ? ' 已选' : checked === 'false' ? ' 未选' : ''
+      : checked === 'true' ? (english ? ' Selected' : ' 已选') : checked === 'false' ? (english ? ' Unselected' : ' 未选') : ''
     // Include bounded context beyond the display limits so the client can mask
     // credentials spanning a cutoff. No raw guest text goes directly to RPC.
     const name = ((element instanceof HTMLSelectElement ? element.getAttribute('aria-label') || element.id : label || '') + state).replace(/\s+/g, ' ').slice(0, 500 + 512)
@@ -227,6 +227,11 @@ function page(request?: { key: string; action: ElementAction }) {
   return true
 }
 
+const guestSource = '(' + page.toString() + ')('
+function pageScript(request?: { key: string; action: ElementAction }) {
+  return guestSource + (language() === 'en') + (request ? ',' + JSON.stringify(request) : '') + ')'
+}
+
 type Guest = ReturnType<typeof locate>['view']
 type Item = { key: string; label: string; destination?: string }
 export function invalidate(view: Guest) {
@@ -239,14 +244,14 @@ let sequence = 0
 
 export async function inspect(view: Guest, scope = '', lifetime?: AbortSignal) {
   references.delete(view)
-  const data = await view.executeJavaScript('(' + page.toString() + ')()') as { blocked?: boolean; items: Item[]; text: string; busy?: boolean }
+  const data = await view.executeJavaScript(pageScript()) as { blocked?: boolean; items: Item[]; text: string; busy?: boolean }
   if (data.blocked) throw new BrowserError('请在右侧栏手动完成登录或验证，再重新读取快照',
     'Complete sign-in or verification in the sidebar, then take a new snapshot.')
-  if (typeof data.text !== 'string' || !Array.isArray(data.items)) throw new Error('快照异常')
+  if (typeof data.text !== 'string' || !Array.isArray(data.items)) throw new BrowserError('快照异常，请重新读取', 'Invalid snapshot. Take a new one.')
   const items = new Map<string, Item>()
   let listing = ''
   for (const item of data.items.slice(0, 100)) {
-    if (typeof item.label !== 'string' || typeof item.key !== 'string') throw new Error('元素格式异常')
+    if (typeof item.label !== 'string' || typeof item.key !== 'string') throw new BrowserError('元素格式异常，请重新读取快照', 'Invalid control data. Take a new snapshot.')
     const ref = 'e' + ++sequence
     const label = snapshotExcerpt(item.label, 500)
     const line = '[' + ref + '] ' + label + '\n'
@@ -301,7 +306,7 @@ export async function readReady(view: Guest, scope: string, lifetime: AbortSigna
       signal.addEventListener('abort', abort, { once: true })
     })
     signal.throwIfAborted()
-    if (!current()) throw new Error('页面已变化')
+    if (!current()) throw new BrowserError('页面已变化，请重新读取快照', 'Page changed. Take a new snapshot.')
     const result = await inspect(view, scope, lifetime)
     signal.throwIfAborted()
     if (!result.busy) return result
@@ -380,8 +385,7 @@ export function prepare(view: Guest, action: Action, scope = '', signal = new Ab
       if (references.get(view) !== items || (valid.kind === 'type' && items.filled.has(valid.ref))) throw expired()
       if (valid.kind === 'type') items.filled.add(valid.ref)
       else references.delete(view)
-      const args = JSON.stringify({ key: item.key, action: valid })
-      if (await view.executeJavaScript('(' + page.toString() + ')(' + args + ')') !== true) {
+      if (await view.executeJavaScript(pageScript({ key: item.key, action: valid })) !== true) {
         references.delete(view)
         throw new BrowserError('网页或元素已变化或不可操作，请重新读取快照并核对结果', 'Page or control changed or is unavailable. Take a new snapshot to check the result.')
       }

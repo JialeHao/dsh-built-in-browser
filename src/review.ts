@@ -1,5 +1,5 @@
 import { ui } from './messages.js'
-import { HIDDEN_EMAIL, needsReview, type Permission, type Preferences } from './preferences.js'
+import { hasMaskedEmail, needsReview, type Permission, type Preferences } from './preferences.js'
 
 interface ReviewOptions {
   permission: Permission
@@ -32,7 +32,7 @@ export async function review(text: string, options: ReviewOptions): Promise<Cons
   preferences.refresh()
   const locked = oneTime || needsReview(permission, text)
   const automatic = privatePage ? preferences.trustsPrivatePages(sessionKey)
-    : preferences.enabled(sessionKey, text.includes(HIDDEN_EMAIL))
+    : preferences.enabled(sessionKey, hasMaskedEmail(text))
   if (!locked && automatic) return { text, grant: false }
 
   const action = permission === 'execute'

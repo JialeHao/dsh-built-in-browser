@@ -1,9 +1,16 @@
+import { ui } from './messages.js'
+
 export type Permission = 'execute' | 'send'
 
 const prefix = 'dsh-built-in-browser.auto.'
 const setting = prefix + 'enabled'
-const REDACTED = '[敏感内容已隐藏]'
-export const HIDDEN_EMAIL = '[邮箱已隐藏]'
+const secretMarkers = ['[敏感内容已隐藏]', '[Sensitive content hidden]'] as const
+const emailMarkers = ['[邮箱已隐藏]', '[Email hidden]'] as const
+
+// Review every language's markers even if the desktop locale changed after capture.
+export function hasMaskedEmail(text: string) {
+  return emailMarkers.some(marker => text.includes(marker))
+}
 
 function readStoredDefault(): boolean | undefined {
   try {
@@ -99,22 +106,22 @@ const SECRET_VALUE = /\bbearer\s+\S+|(?:sk-|ghp_|github_pat_|xox[baprs]-)[\w-]{1
 const EMAIL_ADDRESS = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi
 
 export function needsReview(key: Permission, text: string) {
-  if (key === 'send') {
-    return text.includes(REDACTED) || redact(text) !== text || PROMPT_INJECTION.test(text)
-  }
-  return text.includes(REDACTED) || text.includes(HIDDEN_EMAIL) || redact(text) !== text || ACTION_REVIEW.some(rule => rule.test(text))
+  if (secretMarkers.some(marker => text.includes(marker)) || redact(text) !== text) return true
+  if (key === 'send') return PROMPT_INJECTION.test(text)
+  return hasMaskedEmail(text) || ACTION_REVIEW.some(rule => rule.test(text))
 }
 
-export function redact(text: string, emailMask = REDACTED) {
-  let result = text.replace(CREDENTIAL_LINE, REDACTED)
-  for (const rule of SPACED_SECRETS) result = result.replace(rule, REDACTED)
-  return result.replace(SECRET_VALUE, REDACTED).replace(EMAIL_ADDRESS, emailMask)
+export function redact(text: string, emailMask?: string) {
+  const marker = ui(...secretMarkers)
+  let result = text.replace(CREDENTIAL_LINE, marker)
+  for (const rule of SPACED_SECRETS) result = result.replace(rule, marker)
+  return result.replace(SECRET_VALUE, marker).replace(EMAIL_ADDRESS, emailMask ?? marker)
 }
 
 // Keep a complete marker at the edge so the approval check also sees it.
 export function snapshotExcerpt(text: string, limit: number) {
-  const masked = redact(text.slice(0, limit + 512), HIDDEN_EMAIL)
-  for (const marker of [REDACTED, HIDDEN_EMAIL]) {
+  const masked = redact(text.slice(0, limit + 512), ui(...emailMarkers))
+  for (const marker of [...secretMarkers, ...emailMarkers]) {
     const start = masked.lastIndexOf(marker, limit - 1)
     if (start >= 0 && start + marker.length > limit) return masked.slice(0, limit - marker.length) + marker
   }

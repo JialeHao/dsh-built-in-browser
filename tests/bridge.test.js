@@ -34,6 +34,26 @@ test('web, CLI and unidentified profiles register no browser tools or RPC handle
   }
 })
 
+test('host validation, cancellation and timeouts use the language of the requesting session', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { call, run, tools } = setup()
+  await assert.rejects(tools.get('browser_snapshot').execute({}, {}), /缺少 DSH 会话\nOpen a DSH session first/)
+  const invalid = () => run('browser_open', { url: 'bad URL' })
+  await assert.rejects(invalid, /有效 HTTP.*\nProvide a valid/)
+  await call('poll', { locale: 'en' })
+  await assert.rejects(invalid, /^Error: Provide a valid HTTP/)
+  const unclaimed = run()
+  t.mock.timers.tick(3500)
+  await assert.rejects(unclaimed, /^Error: No action taken/)
+  const job = run()
+  const { value: id } = await call('poll', { locale: 'en' })
+  await call('poll', { session: 's2', locale: 'zh' })
+  await call('reply', { id, text: null })
+  await assert.rejects(job, /^Error: Cancelled/)
+  await call('poll', { locale: 'zh' })
+  await assert.rejects(invalid, /^Error: 请提供[^\n]+$/)
+})
+
 test('owner claim is session scoped and can only be answered once', async () => {
   const { run, call } = setup()
   const pending = run()
@@ -337,6 +357,41 @@ test('English desktop dialogs follow the host language, and screenshots stay loc
   press('Close')
   assert.equal(await result, 'Previewed locally. No image was sent to the model.')
   assert.equal(open(), null)
+})
+
+test('English control states and privacy notices follow the desktop, even on a Chinese page', async t => {
+  const { guest, window, run, open, buttons, press } = await clientFixture(t, 'https://example.org/')
+  window.document.documentElement.lang = 'en-US'
+  const page = new JSDOM(`<html lang="zh"><body>
+    <select><option>One</option><option disabled>Two</option></select>
+    <input type="checkbox" checked>user@example.org</body></html>`, { runScripts: 'outside-only' }).window
+  t.after(() => page.close())
+  page.HTMLElement.prototype.checkVisibility = () => true
+  Object.defineProperty(page.HTMLElement.prototype, 'innerText', { get() { return this.textContent } })
+  guest.executeJavaScript = async script => page.eval(script)
+  const first = run()
+  await waitFor(open)
+  const text = open().querySelector('textarea').value
+  assert.match(text, /Options ✓One \/ Disabled Two/)
+  assert.match(text, /Selected/)
+  assert.match(text, /\[Email hidden\]/)
+  assert.doesNotMatch(text, /user@example|选项|禁用/)
+  press('Allow automatic actions and sending for this session')
+  assert.equal(await first, text)
+  page.document.body.textContent = 'password: example'
+  const second = run()
+  await waitFor(open)
+  assert.equal(buttons().length, 2)
+  assert.equal(open().querySelector('textarea').value, '[Sensitive content hidden]')
+  press('Cancel')
+  await assert.rejects(second, /^Error: Cancelled/)
+  window.document.documentElement.lang = 'zh-CN'
+  page.document.body.textContent = '[Sensitive content hidden]'
+  const third = run()
+  await waitFor(open)
+  assert.equal(buttons().length, 2)
+  press('取消')
+  await assert.rejects(third, /^Error: 用户取消/)
 })
 
 test('actions report safe recovery advice without exposing raw guest errors', async t => {

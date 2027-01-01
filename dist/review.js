@@ -1,5 +1,5 @@
 import { ui } from './messages.js';
-import { HIDDEN_EMAIL, needsReview } from './preferences.js';
+import { hasMaskedEmail, needsReview } from './preferences.js';
 function show(dialog, signal, guest) {
     signal.throwIfAborted();
     document.body.append(dialog);
@@ -15,7 +15,7 @@ export async function review(text, options) {
     preferences.refresh();
     const locked = oneTime || needsReview(permission, text);
     const automatic = privatePage ? preferences.trustsPrivatePages(sessionKey)
-        : preferences.enabled(sessionKey, text.includes(HIDDEN_EMAIL));
+        : preferences.enabled(sessionKey, hasMaskedEmail(text));
     if (!locked && automatic)
         return { text, grant: false };
     const action = permission === 'execute';

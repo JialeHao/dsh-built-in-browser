@@ -6,7 +6,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-browser/client'
 import type { DesktopBrowserBridge } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { invalidate, isPrivateHost, readReady, prepare, validateURL, type Action } from './actions.js'
-import { BrowserError, ui } from './messages.js'
+import { BrowserError, language, ui } from './messages.js'
 import { Preferences, redact } from './preferences.js'
 import { previewImage, review } from './review.js'
 import { registerSettings } from './settings.js'
@@ -184,7 +184,7 @@ export function apply(ctx: Context) {
       document.addEventListener(event, takeover, { capture: true, signal: lifetime })
     }
     async function call(method: string, payload: object) {
-      const result = await connection.rpc.call('/dsh-built-in-browser-v1', method, payload,
+      const result = await connection.rpc.call('/dsh-built-in-browser-v1', method, { ...payload, locale: language() },
         AbortSignal.any([lifetime, AbortSignal.timeout(5000)]))
       if (!result.ok) throw new Error(result.error.message)
       return result.value

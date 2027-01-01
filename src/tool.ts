@@ -1,5 +1,6 @@
 import { validate, type Action } from './actions.js'
 import { defineTool, type ToolExecution } from '@deepseek-ai/dsh-tools'
+import { BrowserError, hostText, type Language } from './messages.js'
 
 export type SnapshotReader = (sessionId: string, signal: AbortSignal) => Promise<string>
 
@@ -18,7 +19,7 @@ export function snapshotTool(read: SnapshotReader) {
     },
     async execute(_args, exec) {
       const session = exec.agent?.session.id
-      if (!session) throw new Error('缺少 DSH 会话')
+      if (!session) throw new Error(hostText(undefined, '缺少 DSH 会话', 'Open a DSH session first.'))
       exec.signal.throwIfAborted()
       const result = await read(session, exec.signal)
       exec.signal.throwIfAborted()
@@ -27,7 +28,8 @@ export function snapshotTool(read: SnapshotReader) {
   })
 }
 
-export function actionTools(send: (session: string, signal: AbortSignal, action: Action) => Promise<string>) {
+export function actionTools(send: (session: string, signal: AbortSignal, action: Action) => Promise<string>,
+  languageFor: (session: string) => Language | undefined) {
   const output = {
     schema: { type: 'string' as const },
     render: (_args: unknown, value: string) => [{ type: 'text' as const, text: value }],
@@ -35,9 +37,15 @@ export function actionTools(send: (session: string, signal: AbortSignal, action:
   const ref = { type: 'string' as const, required: true as const, description: 'Element id from latest browser_snapshot, e.g. e1' }
   function dispatch(exec: ToolExecution, action: Action) {
     const session = exec.agent?.session.id
-    if (!session) throw new Error('缺少 DSH 会话')
+    if (!session) throw new Error(hostText(undefined, '缺少 DSH 会话', 'Open a DSH session first.'))
     exec.signal.throwIfAborted()
-    return send(session, exec.signal, validate(action))
+    let valid: Action
+    try { valid = validate(action) }
+    catch (error) {
+      if (error instanceof BrowserError) throw new Error(hostText(languageFor(session), error.zh, error.en))
+      throw error
+    }
+    return send(session, exec.signal, valid)
   }
   return [
     defineTool({

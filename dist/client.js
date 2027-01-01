@@ -28,11 +28,31 @@ __export(client_exports, {
 });
 module.exports = __toCommonJS(client_exports);
 
+// src/messages.ts
+function language() {
+  return typeof document !== "undefined" && /^en(?:-|$)/i.test(document.documentElement.lang) ? "en" : "zh";
+}
+function ui(zh, en) {
+  return language() === "en" ? en : zh;
+}
+var BrowserError = class extends Error {
+  constructor(zh, en) {
+    super(ui(zh, en));
+    this.zh = zh;
+    this.en = en;
+  }
+  zh;
+  en;
+};
+
 // src/preferences.ts
 var prefix = "dsh-built-in-browser.auto.";
 var setting = prefix + "enabled";
-var REDACTED = "[\u654F\u611F\u5185\u5BB9\u5DF2\u9690\u85CF]";
-var HIDDEN_EMAIL = "[\u90AE\u7BB1\u5DF2\u9690\u85CF]";
+var secretMarkers = ["[\u654F\u611F\u5185\u5BB9\u5DF2\u9690\u85CF]", "[Sensitive content hidden]"];
+var emailMarkers = ["[\u90AE\u7BB1\u5DF2\u9690\u85CF]", "[Email hidden]"];
+function hasMaskedEmail(text) {
+  return emailMarkers.some((marker) => text.includes(marker));
+}
 function readStoredDefault() {
   try {
     const current = localStorage.getItem(setting);
@@ -109,34 +129,24 @@ var SPACED_SECRETS = [
 var SECRET_VALUE = /\bbearer\s+\S+|(?:sk-|ghp_|github_pat_|xox[baprs]-)[\w-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.[\w-]+|eyJ[\w.-]{16,}/gi;
 var EMAIL_ADDRESS = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 function needsReview(key, text) {
-  if (key === "send") {
-    return text.includes(REDACTED) || redact(text) !== text || PROMPT_INJECTION.test(text);
-  }
-  return text.includes(REDACTED) || text.includes(HIDDEN_EMAIL) || redact(text) !== text || ACTION_REVIEW.some((rule) => rule.test(text));
+  if (secretMarkers.some((marker) => text.includes(marker)) || redact(text) !== text) return true;
+  if (key === "send") return PROMPT_INJECTION.test(text);
+  return hasMaskedEmail(text) || ACTION_REVIEW.some((rule) => rule.test(text));
 }
-function redact(text, emailMask = REDACTED) {
-  let result = text.replace(CREDENTIAL_LINE, REDACTED);
-  for (const rule of SPACED_SECRETS) result = result.replace(rule, REDACTED);
-  return result.replace(SECRET_VALUE, REDACTED).replace(EMAIL_ADDRESS, emailMask);
+function redact(text, emailMask) {
+  const marker = ui(...secretMarkers);
+  let result = text.replace(CREDENTIAL_LINE, marker);
+  for (const rule of SPACED_SECRETS) result = result.replace(rule, marker);
+  return result.replace(SECRET_VALUE, marker).replace(EMAIL_ADDRESS, emailMask ?? marker);
 }
 function snapshotExcerpt(text, limit) {
-  const masked = redact(text.slice(0, limit + 512), HIDDEN_EMAIL);
-  for (const marker of [REDACTED, HIDDEN_EMAIL]) {
+  const masked = redact(text.slice(0, limit + 512), ui(...emailMarkers));
+  for (const marker of [...secretMarkers, ...emailMarkers]) {
     const start = masked.lastIndexOf(marker, limit - 1);
     if (start >= 0 && start + marker.length > limit) return masked.slice(0, limit - marker.length) + marker;
   }
   return masked.slice(0, limit);
 }
-
-// src/messages.ts
-function ui(zh, en) {
-  return typeof document !== "undefined" && /^en(?:-|$)/i.test(document.documentElement.lang) ? en : zh;
-}
-var BrowserError = class extends Error {
-  constructor(zh, en) {
-    super(ui(zh, en));
-  }
-};
 
 // src/sidebar.ts
 var uuid = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
@@ -190,9 +200,9 @@ function sidebarReader(root, read) {
       signal.throwIfAborted();
       const after = locate(root, session);
       if (changed || after.view !== before.view || after.url !== before.url || after.lease !== before.lease || after.partition !== before.partition) {
-        throw new Error("\u9875\u9762\u5DF2\u53D8\u5316\uFF0C\u5FEB\u7167\u5DF2\u4E22\u5F03");
+        throw new BrowserError("\u9875\u9762\u5DF2\u53D8\u5316\uFF0C\u5FEB\u7167\u5DF2\u4E22\u5F03\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6", "Page changed. Discarded the snapshot. Take a new one.");
       }
-      if (typeof result !== "string") throw new Error("\u9875\u9762\u5FEB\u7167\u683C\u5F0F\u5F02\u5E38");
+      if (typeof result !== "string") throw new BrowserError("\u9875\u9762\u5FEB\u7167\u683C\u5F0F\u5F02\u5E38\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6", "Invalid page snapshot. Take a new one.");
       return result.slice(0, 8e3);
     } finally {
       before.view.removeEventListener("did-start-navigation", invalidateForNavigation);
@@ -271,7 +281,7 @@ function isPrivateHost(url) {
   const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(name);
   return !!v4 && privateRange(Number(v4[1]), Number(v4[2]));
 }
-function page(request) {
+function page(english, request) {
   const visible = (el) => !el.closest("[hidden],[inert]") && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
   const renderedText = (el) => el && visible(el) ? el.innerText : "";
   const credentials = 'input[type=password],input[autocomplete~="one-time-code" i],input[name*="captcha" i]';
@@ -325,10 +335,10 @@ function page(request) {
     const associated = element2.closest("label")?.control;
     const label = element2.getAttribute("aria-label") || element2.getAttribute("placeholder") || (element2.hasAttribute("contenteditable") ? "" : renderedText(element2)) || (element2.matches("input[type=submit],input[type=button]") ? element2.getAttribute("value") : "") || (element2 instanceof HTMLInputElement ? renderedText(element2.labels?.[0]) : "") || element2.id;
     const checked = element2 instanceof HTMLInputElement && ["checkbox", "radio"].includes(element2.type) ? String(element2.checked) : element2.getAttribute("aria-checked") ?? element2.getAttribute("aria-selected");
-    const state = element2 instanceof HTMLSelectElement ? " \u9009\u9879 " + Array.from({ length: Math.min(element2.options.length, 30) }, (_, i) => {
+    const state = element2 instanceof HTMLSelectElement ? (english ? " Options " : " \u9009\u9879 ") + Array.from({ length: Math.min(element2.options.length, 30) }, (_, i) => {
       const o = element2.options[i];
-      return (o.selected ? "\u2713" : "") + (o.matches(":disabled") ? "\u7981\u7528 " : "") + o.label;
-    }).join(" / ") : checked === "true" ? " \u5DF2\u9009" : checked === "false" ? " \u672A\u9009" : "";
+      return (o.selected ? "\u2713" : "") + (o.matches(":disabled") ? english ? "Disabled " : "\u7981\u7528 " : "") + o.label;
+    }).join(" / ") : checked === "true" ? english ? " Selected" : " \u5DF2\u9009" : checked === "false" ? english ? " Unselected" : " \u672A\u9009" : "";
     const name = ((element2 instanceof HTMLSelectElement ? element2.getAttribute("aria-label") || element2.id : label || "") + state).replace(/\s+/g, " ").slice(0, 500 + 512);
     const key = JSON.stringify([
       id,
@@ -425,6 +435,10 @@ function page(request) {
   element.dispatchEvent(new Event("change", { bubbles: true }));
   return true;
 }
+var guestSource = "(" + page.toString() + ")(";
+function pageScript(request) {
+  return guestSource + (language() === "en") + (request ? "," + JSON.stringify(request) : "") + ")";
+}
 function invalidate(view) {
   references.delete(view);
 }
@@ -433,16 +447,16 @@ var watched = /* @__PURE__ */ new WeakSet();
 var sequence = 0;
 async function inspect(view, scope = "", lifetime) {
   references.delete(view);
-  const data = await view.executeJavaScript("(" + page.toString() + ")()");
+  const data = await view.executeJavaScript(pageScript());
   if (data.blocked) throw new BrowserError(
     "\u8BF7\u5728\u53F3\u4FA7\u680F\u624B\u52A8\u5B8C\u6210\u767B\u5F55\u6216\u9A8C\u8BC1\uFF0C\u518D\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167",
     "Complete sign-in or verification in the sidebar, then take a new snapshot."
   );
-  if (typeof data.text !== "string" || !Array.isArray(data.items)) throw new Error("\u5FEB\u7167\u5F02\u5E38");
+  if (typeof data.text !== "string" || !Array.isArray(data.items)) throw new BrowserError("\u5FEB\u7167\u5F02\u5E38\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6", "Invalid snapshot. Take a new one.");
   const items = /* @__PURE__ */ new Map();
   let listing = "";
   for (const item of data.items.slice(0, 100)) {
-    if (typeof item.label !== "string" || typeof item.key !== "string") throw new Error("\u5143\u7D20\u683C\u5F0F\u5F02\u5E38");
+    if (typeof item.label !== "string" || typeof item.key !== "string") throw new BrowserError("\u5143\u7D20\u683C\u5F0F\u5F02\u5E38\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167", "Invalid control data. Take a new snapshot.");
     const ref = "e" + ++sequence;
     const label = snapshotExcerpt(item.label, 500);
     const line = "[" + ref + "] " + label + "\n";
@@ -497,7 +511,7 @@ async function readReady(view, scope, lifetime, signal, current) {
       signal.addEventListener("abort", abort, { once: true });
     });
     signal.throwIfAborted();
-    if (!current()) throw new Error("\u9875\u9762\u5DF2\u53D8\u5316");
+    if (!current()) throw new BrowserError("\u9875\u9762\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167", "Page changed. Take a new snapshot.");
     const result = await inspect(view, scope, lifetime);
     signal.throwIfAborted();
     if (!result.busy) return result;
@@ -578,8 +592,7 @@ function prepare(view, action, scope = "", signal = new AbortController().signal
       if (references.get(view) !== items || valid.kind === "type" && items.filled.has(valid.ref)) throw expired();
       if (valid.kind === "type") items.filled.add(valid.ref);
       else references.delete(view);
-      const args = JSON.stringify({ key: item.key, action: valid });
-      if (await view.executeJavaScript("(" + page.toString() + ")(" + args + ")") !== true) {
+      if (await view.executeJavaScript(pageScript({ key: item.key, action: valid })) !== true) {
         references.delete(view);
         throw new BrowserError("\u7F51\u9875\u6216\u5143\u7D20\u5DF2\u53D8\u5316\u6216\u4E0D\u53EF\u64CD\u4F5C\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5FEB\u7167\u5E76\u6838\u5BF9\u7ED3\u679C", "Page or control changed or is unavailable. Take a new snapshot to check the result.");
       }
@@ -614,7 +627,7 @@ async function review(text, options) {
   signal.throwIfAborted();
   preferences.refresh();
   const locked = oneTime2 || needsReview(permission, text);
-  const automatic = privatePage ? preferences.trustsPrivatePages(sessionKey) : preferences.enabled(sessionKey, text.includes(HIDDEN_EMAIL));
+  const automatic = privatePage ? preferences.trustsPrivatePages(sessionKey) : preferences.enabled(sessionKey, hasMaskedEmail(text));
   if (!locked && automatic) return { text, grant: false };
   const action = permission === "execute";
   const dialog = document.createElement("dialog");
@@ -868,7 +881,7 @@ function apply(ctx) {
       const result = await connection.rpc.call(
         "/dsh-built-in-browser-v1",
         method,
-        payload,
+        { ...payload, locale: language() },
         AbortSignal.any([lifetime, AbortSignal.timeout(5e3)])
       );
       if (!result.ok) throw new Error(result.error.message);

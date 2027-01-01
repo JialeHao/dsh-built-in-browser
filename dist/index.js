@@ -1,4 +1,5 @@
 import { actionTools, snapshotTool } from './tool.js';
+import { hostText } from './messages.js';
 export const name = 'dsh-built-in-browser';
 export const inject = ['profileContext', 'tools', 'connection', 'webServer'];
 export function apply(ctx) {
@@ -8,9 +9,14 @@ export function apply(ctx) {
     // The client module's type augmentation also types this host-side lookup.
     const connection = ctx.get('connection');
     const pending = new Map();
+    let foreground;
+    const languageFor = (session) => pending.get(session)?.locale ??
+        (foreground?.session === session ? foreground.locale : undefined);
     const handle = async (method, body, signal, peer) => {
+        const locale = body && typeof body === 'object' && 'locale' in body &&
+            (body.locale === 'zh' || body.locale === 'en') ? body.locale : undefined;
         const denied = { ok: false, error: {
-                code: 'sidebar/invalid', message: '请求无效或已过期', details: {},
+                code: 'sidebar/invalid', message: hostText(locale, '请求无效或已过期', 'Invalid or expired request.'), details: {},
             } };
         if (peer.principal.kind !== 'owner' || signal.aborted ||
             !body || typeof body !== 'object' || !('session' in body) ||
@@ -19,13 +25,18 @@ export function apply(ctx) {
         const job = pending.get(body.session);
         if (method === 'leave') {
             if (job && !job.peerId)
-                job.finish(new Error('已离开原会话，操作未执行，请返回后重新发起'));
+                job.finish(new Error(hostText(job.locale ?? locale, '已离开原会话，操作未执行，请返回后重新发起', 'Session changed. Return to the original session and try again.')));
+            if (foreground?.session === body.session)
+                foreground = undefined;
             return { ok: true, value: null };
         }
         if (method === 'poll') {
+            if (locale)
+                foreground = { session: body.session, locale };
             if (!job || job.peerId)
                 return { ok: true, value: null };
             job.peerId = peer.id;
+            job.locale = locale ?? job.locale;
             return { ok: true, value: job.action ? { id: job.id, action: job.action } : job.id };
         }
         if (!job?.peerId || job.peerId !== peer.id || !('id' in body) || body.id !== job.id)
@@ -39,22 +50,24 @@ export function apply(ctx) {
             job.finish('failed' in body && body.failed === true ? new Error(text) : text);
         }
         else
-            job.finish(new Error('用户取消或内置页面不可用'));
+            job.finish(new Error(hostText(locale ?? job.locale, '用户取消或内置页面不可用', 'Cancelled or the sidebar page is no longer available.')));
         return { ok: true, value: null };
     };
     connection.rpc.handle('/dsh-built-in-browser-v1', handle);
     ctx.effect(() => () => {
+        foreground = undefined;
         for (const job of pending.values())
-            job.finish(new Error('插件已停用'));
+            job.finish(new Error(hostText(job.locale, '插件已停用', 'Plugin disabled.')));
     }, 'sidebar: pending snapshots');
     const send = (session, signal, action) => new Promise((resolve, reject) => {
+        const failure = (zh, en) => new Error(hostText(languageFor(session), zh, en));
         if (pending.has(session))
-            throw new Error('当前会话正在等待浏览器操作');
-        const cancel = () => finish(new Error('任务已取消'));
-        const timer = setTimeout(() => finish(new Error('内置浏览器请求超时')), 30000);
+            throw failure('当前会话正在等待浏览器操作', 'A browser request is pending in this session.');
+        const cancel = () => finish(failure('任务已取消', 'Task cancelled.'));
+        const timer = setTimeout(() => finish(failure('内置浏览器请求超时', 'Sidebar request timed out. Check the page before retrying.')), 30000);
         const claimTimer = setTimeout(() => {
             if (!pending.get(session)?.peerId)
-                finish(new Error('当前会话未在前台响应，操作未执行，请返回后重新发起'));
+                finish(failure('当前会话未在前台响应，操作未执行，请返回 DSH 对话区后重新发起', 'No action taken. Focus this conversation in DSH Desktop and try again.'));
         }, 3500);
         function finish(value) {
             clearTimeout(claimTimer);
@@ -67,10 +80,10 @@ export function apply(ctx) {
                 reject(value);
         }
         signal.addEventListener('abort', cancel, { once: true });
-        pending.set(session, { id: crypto.randomUUID(), action, finish });
+        pending.set(session, { id: crypto.randomUUID(), action, finish, locale: languageFor(session) });
     });
     ctx.tools.register(snapshotTool(send));
-    for (const tool of actionTools(send))
+    for (const tool of actionTools(send, languageFor))
         ctx.tools.register(tool);
 }
 //# sourceMappingURL=index.js.map

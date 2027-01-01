@@ -48,10 +48,10 @@ export function sidebarReader(root, read) {
             const after = locate(root, session);
             if (changed || after.view !== before.view || after.url !== before.url ||
                 after.lease !== before.lease || after.partition !== before.partition) {
-                throw new Error('页面已变化，快照已丢弃');
+                throw new BrowserError('页面已变化，快照已丢弃，请重新读取', 'Page changed. Discarded the snapshot. Take a new one.');
             }
             if (typeof result !== 'string')
-                throw new Error('页面快照格式异常');
+                throw new BrowserError('页面快照格式异常，请重新读取', 'Invalid page snapshot. Take a new one.');
             return result.slice(0, 8000);
         }
         finally {
