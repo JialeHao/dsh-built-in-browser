@@ -1,120 +1,35 @@
 # DSH Built-in Browser
 
-[English](README.en.md)
+[English](README.en.md) · [工具与确认规则](docs/behavior.md) · [安全说明](SECURITY.md)
 
-让 Agent 在 DeepSeek Harness Desktop 当前会话的右侧栏打开网页、填写搜索框、点击控件并复读结果。你可以随时点进同一个网页手动接管。
+让 Agent 在当前 DeepSeek Harness Desktop 会话的右侧栏打开网页、填写搜索框、点击并读取结果。你可以随时点进同一个网页手动接管。
 
-**新安装默认自动执行并发送网页正文和控件列表给模型。** 只在可信页面使用。需要逐次确认时，先在「插件 → 已安装插件 → dsh-built-in-browser」关闭「自动执行浏览器操作并发送网页内容」。
+**新安装默认自动执行操作，并把页面正文和控件列表发送给模型。** 只在可信页面使用。需要逐次确认时，在「插件 → 内置浏览器 → 设置」关闭「自动执行浏览器操作并发送网页内容」。升级保留明确关闭的选择。
 
-## 功能
+## 安装或升级
 
-- 在 DSH 当前会话的右侧栏中打开、读取和操作网页，不启动独立浏览器，也不连接系统浏览器。
-- 提供 13 个原生工具，覆盖打开、快照、选择、悬停、输入、点击、按键、滚动、等待、历史导航、刷新和本地截图。
-- 复用 DSH 的 Agent、审批、取消和页面生命周期。新安装默认自动执行并发送，可关闭为按次确认，或临时授权当前会话。
-- 敏感操作保留确认；截图仅在本地预览和保存。
+1. **1.0.4 仅适配 DSH Desktop 0.4.0-rc.2**。Web 和命令行宿主不注册这些工具。其他宿主版本需重新验证。当前为本地候选版，验证范围见[桌面端记录](docs/desktop.md)。
+2. 在「插件 → 添加插件 → 安装第三方插件」安装。只保留一个来源，启用插件，按提示重启并核对自动开关。
+   - 本地安装可在仓库中用 Node.js 24 执行 `npm ci`、`npm test`、`npm pack`，生成 `jialehao-dsh-built-in-browser-1.0.4.tgz`。输入带 `file:` 前缀的绝对路径，例如 `file:/Users/用户名/Downloads/jialehao-dsh-built-in-browser-1.0.4.tgz` 或 `file:C:/Downloads/jialehao-dsh-built-in-browser-1.0.4.tgz`。
+   - [GitHub v1.0.4](https://github.com/JialeHao/dsh-built-in-browser/releases/tag/v1.0.4) 正式发布后，从 Assets 下载 `dsh-built-in-browser-1.0.4.tgz`，或解压 `dsh-built-in-browser-1.0.4.zip` 并选择 `package` 目录。
+   - npm 单独发布。仅在 [npm 页面](https://www.npmjs.com/package/@jialehao/dsh-built-in-browser) 列出该版本后使用 `@jialehao/dsh-built-in-browser@1.0.4`。
 
-## 环境要求
+## 第一次使用
 
-- DSH Desktop 0.4.0-rc.2。其他宿主版本需要重新验证。
-- 仅支持桌面端。普通 Web 客户端即使列出工具，也无法领取右侧栏请求。遇到“未在前台响应”时，请回到桌面端对应窗口和会话。
-- 1.0.4 已在 macOS 做过 Electron 组件集成测试，尚未在正式 DSH 0.4.0-rc.2 内验收。详见[桌面端验证记录](docs/desktop.md)。
+新建会话，保持 DSH 在前台，试着发送下面这句话。
 
-## 安装
+> 用 browser_open 打开 https://example.com，再用 browser_snapshot 读取页面正文和控件编号。
 
-### 从 GitHub Release 安装
+没有浏览器标签时，插件会请求打开新标签。已有标签时，只保留一个加载完成的网页可见。替换当前网页前请保存未提交的内容。点击或导航后请重新读取，核对结果再决定下一步。
 
-以 [GitHub Releases](https://github.com/JialeHao/dsh-built-in-browser/releases) 的正式发布状态为准。[v1.0.4](https://github.com/JialeHao/dsh-built-in-browser/releases/tag/v1.0.4) 发布后，任选 Assets 中的 `dsh-built-in-browser-1.0.4.tgz` 或 `dsh-built-in-browser-1.0.4.zip`。发布前可按下方「本地开发」生成安装包。
+## 什么时候会询问
 
-将 tgz 的绝对路径加上 `file:` 前缀填入「插件 → 添加插件 → 安装第三方插件」，或解压 zip 后选择包含 package.json 的 package 目录。升级时只保留一个安装来源，重启 DSH 并核对开关。已明确关闭的选择会保留。
+- 本机和内网地址需要单独确认。选择“本会话自动执行并发送”后，授权覆盖本窗口、当前工作区和会话中的其他本机及内网页面。关闭自动开关可撤销本窗口的临时授权。
+- 替换网页、历史导航、选择、悬停、按键、刷新、截图、接管后恢复以及疑似敏感操作仍须逐次确认。截图仅在本地预览或保存。
+- 发送前可编辑预览或取消。敏感内容识别可能漏检，不要在对话或工具参数中填写凭据。登录或验证码请在右侧栏手动完成。
 
-### 从 npm 安装
+## 操作中断后
 
-npm 独立发布。确认 [npm 页面](https://www.npmjs.com/package/@jialehao/dsh-built-in-browser) 已列出 1.0.4 后，在 DSH Desktop 0.4.0-rc.2 打开「插件 → 添加插件 → 安装第三方插件」，在「包名或地址」中输入
+点回 DSH 对话区，请求新快照并确认继续。切换会话、失焦、取消或超时会停止后续操作。已经发出的动作无法撤回，请先检查页面，避免重复提交。
 
-```text
-@jialehao/dsh-built-in-browser@1.0.4
-```
-
-确认安装并启用，按提示重启 DSH。1.0.3 仅声明兼容 DSH Desktop 0.3.0-rc.5，不适用于当前宿主。
-
-安装后新建会话，要求 Agent「用 browser_open 打开 https://example.com，再用 browser_snapshot 读取页面正文和控件编号」。确认网页出现在右侧栏；需要逐次确认时，请先关闭自动执行。
-
-## 自动执行和自动发送
-
-默认开关保存在当前客户端，并在打开的窗口间同步。关闭后可以逐次批准，也可在弹窗中选择“本会话自动执行并发送”。临时授权只在本窗口、当前工作区的当前会话生效。关闭开关会清除本窗口的临时授权。
-
-| 场景 | 确认方式 |
-| --- | --- |
-| 在新标签打开普通公网网页、读取、输入或点击 | 跟随开关和当前会话授权。 |
-| 打开本机或内网地址、点击可识别的内网链接、操作内网页面或发送其快照 | 公网授权不覆盖这些操作。可单次批准，或单独授权本会话。后者覆盖本会话的其他本机和内网页面。 |
-| 替换已加载页面、按键、选择、悬停、历史导航、刷新、截图、接管后恢复 | 每次都确认。替换网页前请先保存修改。截图只在本地预览和保存。 |
-| 仅发现已遮盖的邮箱 | 默认先询问，允许本会话自动后可继续发送遮盖后的文本。 |
-| 疑似凭据、网页诱导指令或高风险操作 | 逐次确认。发送前可以编辑预览或取消。 |
-
-DSH 原生审批仍然生效。地址检查根据网址判断，无法预判域名实际解析结果、脚本跳转或重定向。敏感内容识别可能漏检。不要在工具参数中提供登录凭据。详细边界见[安全说明](SECURITY.md)。
-
-## 使用
-
-### 查询示例
-
-可在原生对话中请求“只用内置浏览器，在 GitHub 上查询 deepseek-ai/deepseek-harness 最新发布版本（含预发布）并总结更新，附来源”。
-
-在 DSH 当前会话中请求“用内置浏览器打开搜索页，输入 DeepSeek，点击搜索并总结结果”。保持 DSH 窗口在前台。首次使用可由插件请求打开原生浏览器标签。已有标签时请只保留一个可见的已加载网页；收起停靠栏后的浮动网页仍可操作。
-
-### 工具
-
-| 工具 | 用法 |
-| --- | --- |
-| browser_open | 传入 url，支持无嵌入凭据的 HTTP(S) 地址。新标签异步加载，替换已有网页须单次确认。 |
-| browser_snapshot | 审阅页面文本和元素编号，例如 [e1] input 查询。发送前可删除敏感文字。 |
-| browser_select | 传入 ref 和 option，按完整文字选择原生单选下拉框前 30 项中的唯一可用选项。需单次确认。 |
-| browser_hover | 传入 ref，派发一次网页鼠标悬停事件。纯 CSS 悬停可能无效；需单次确认。 |
-| browser_type | 传入 ref 和 text，填写普通文本、搜索框或多行文本框。 |
-| browser_click | 传入 ref，模拟一次指针按下、抬起和点击。页面可能在按下时就响应。随后重新读取快照，确认实际结果。 |
-| browser_press | 传入文本框 ref 和 key，支持 Enter、Escape、ArrowUp、ArrowDown。仅触发网页按键事件，原生表单可能不会提交。 |
-| browser_scroll | 传入 pixels，正数向下，负数向上，单次 1 至 5000 像素。 |
-| browser_wait | 传入 ms，等待 1 至 15000 毫秒。结束后重新读取页面判断加载结果。 |
-| browser_back | 后退一页。没有上一页时停止。 |
-| browser_forward | 前进一页。没有下一页时停止。 |
-| browser_reload | 刷新当前页面。请先确认没有未保存的内容。 |
-| browser_screenshot | 截取当前可见区域。预览时可选择保存 PNG 或关闭。 |
-
-### 行为说明
-
-每次快照分配新编号，优先列出正文区域里的控件，最多 100 个。常见的标签页、菜单项、选项、折叠标题、复选框和单选按钮也可以点击。富文本编辑区可作为点击目标，填写仅支持普通文本框、搜索框和多行文本框。
-
-点击、按键或导航后请重新读取。若编号失效，请先核实上次操作是否生效。手动接管会使旧编号失效。**恢复时先点回 DSH 对话区，再请求新快照并确认继续。** 焦点留在网页里时，插件可能暂停领取新请求。
-
-检测到可见密码框或交互式验证码时暂停读取，请在右侧栏自行验证，再请求快照。仅有验证服务角标或站点标记时可以继续读取。
-
-快照优先读取页面主内容，遇到空白或主内容加载提示时最多自动重读两次；若仍未就绪，稍后再读取快照。填写后可继续按键，重新填写需获取新编号。插件不会自动重放网页操作。
-
-请求须在 3.5 秒内由前台会话领取，总时限 30 秒。切回后请重新发起未执行的请求。取消、失焦、页面变化或超时后应先核实页面状态，已发出的网页动作无法撤销。若审批超时，先检查右侧栏，再决定是否继续。
-
-### 使用限制
-
-- 仅处理主文档常用控件，不支持跨框架操作、Shadow DOM 内操作、拖拽、文件传输和系统弹窗，请手动完成。
-- 不操作系统浏览器，也不提供外部浏览器路径、调试端口或模型密钥选项。
-
-## 本地开发
-
-修改源码后请将重新构建的 dist 一起提交。在仓库根目录使用 Node.js 24 和 npm 执行以下命令
-
-```sh
-npm ci
-npm test
-npm audit --registry=https://registry.npmjs.org/
-npm pack
-```
-
-`npm pack` 默认生成 `jialehao-dsh-built-in-browser-1.0.4.tgz`。生成的安装包包含宿主入口、客户端模块和 Cordis 配置层。包声明的 DSH 版本为 0.4.0-rc.2，其他版本需重新验证。
-
-本地安装可通过 DSH 的插件管理选择解压后的 package 目录，或填写 tgz 的 `file:` 地址。Windows 可使用 `file:C:/Downloads/jialehao-dsh-built-in-browser-1.0.4.tgz`，macOS 可使用 `file:/Users/用户名/Downloads/jialehao-dsh-built-in-browser-1.0.4.tgz`，请替换为实际路径。
-
-## 开发资料
-
-- [版本路线与验收标准](docs/plan.md)
-- [桌面端验证记录](docs/desktop.md)
-- [贡献与测试](CONTRIBUTING.md) · [安全说明](SECURITY.md)
-- [宿主入口](src/index.ts) · [桌面端通信](src/client.ts) · [页面操作](src/actions.ts) · [插件设置](src/settings.ts)
-- [MIT 许可证](LICENSE)
+[完整工具清单与限制](docs/behavior.md#工具) · [版本历史](CHANGELOG.md) · [开发路线](docs/plan.md) · [贡献与测试](CONTRIBUTING.md) · [MIT 许可证](LICENSE)

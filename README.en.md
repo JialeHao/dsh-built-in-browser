@@ -8,7 +8,7 @@ Use the browser in the current DeepSeek Harness Desktop session’s right sideba
 
 ## Install
 
-Version 1.0.4 targets **DSH Desktop 0.4.0-rc.2**. The web client cannot operate the native sidebar. This build has been tested with the sidebar component in Electron on macOS. Full acceptance in the installed DSH release is pending.
+Version 1.0.4 targets **DSH Desktop 0.4.0-rc.2**. Web and CLI hosts do not register the browser tools. The local candidate has passed Electron component tests and installation checks on macOS. Online model testing is pending.
 
 When available, download either installer from [GitHub Releases](https://github.com/JialeHao/dsh-built-in-browser/releases). In the third-party plugin installer, enter the absolute path to the tgz prefixed with `file:`, or extract the zip and select the `package` directory. Keep only one installation source, restart DSH and check the switch. npm publication is separate.
 
@@ -23,4 +23,4 @@ Ask the agent to open `https://example.com` with `browser_open`, then list the v
 - Review suspected credentials, instructions embedded in pages and high-risk actions individually. Masking can miss sensitive data. Never provide credentials in tool arguments.
 - Clicking inside the page interrupts automation. Return focus to the DSH conversation, request a new snapshot and approve resuming. Complete login and verification yourself.
 
-See the [tool reference](README.md#工具), [security notes](SECURITY.md) and [verification record](docs/desktop.md) in Chinese.
+See the [tool reference](docs/behavior.md#工具), [security notes](SECURITY.md), [version history](CHANGELOG.md) and [verification record](docs/desktop.md) in Chinese.

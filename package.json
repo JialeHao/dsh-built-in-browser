@@ -50,6 +50,7 @@
     "dist",
     "cordis.patch.yml",
     "docs",
+    "CHANGELOG.md",
     "README.en.md",
     "SECURITY.md",
     "CONTRIBUTING.md",

@@ -65,8 +65,13 @@ test('package exposes its license, display metadata and icon', () => {
   }
 })
 
-test('README reference table lists all thirteen tools', () => {
-  const readme = read('README.md')
+test('both guides link to the packaged reference for all thirteen tools', () => {
+  for (const guide of ['README.md', 'README.en.md']) assert.ok(read(guide).includes('(docs/behavior.md#工具)'))
+  assert.ok(manifest.files.includes('docs'))
+  assert.ok(manifest.files.includes('CHANGELOG.md'))
+  assert.ok(read('CHANGELOG.md').includes('## ' + manifest.version))
+  assert.ok(!read('README.md').includes('3.5 秒'))
+  const readme = read('docs/behavior.md')
   for (const name of [
     'open',
     'snapshot',
