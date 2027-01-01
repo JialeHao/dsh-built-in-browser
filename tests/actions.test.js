@@ -297,6 +297,41 @@ test('secrets removed from text and control labels, credentials rejected in navi
   assert.throws(() => validate({ kind: 'open', url: 'https://example.org/?access_token=exampleSecret' }))
 })
 
+test('passive site keys and badges allow reading, visible verification still blocks', async t => {
+  const view = page(t)
+  const { body } = view.document
+  body.innerHTML = '<div data-sitekey="test">Article</div><div class="grecaptcha-badge" data-sitekey="test"><iframe src="/recaptcha"></iframe></div>'
+  assert.match((await inspect(view)).text, /Article/)
+  for (const html of ['<div class="g-recaptcha"></div>', '<div class="h-captcha"></div>',
+    '<div class="cf-turnstile"></div>', '<iframe src="/captcha/start"></iframe>',
+    '<input autocomplete="section-a one-time-code">', '<div class="grecaptcha-badge"><input type=password></div>']) {
+    body.innerHTML = html
+    await assert.rejects(inspect(view), /手动完成/)
+  }
+})
+
+test('secrets spanning the body, main and element label limits are masked before truncation', async t => {
+  const view = page(t)
+  const { body } = view.document
+  for (const secret of ['AKIAIOSFODNN7EXAMPLE', 'eyJabc.def.ghijkl', 'eyJabc.' + 'x'.repeat(1600) + '.end', 'sk-' + 'Z'.repeat(40)]) {
+    for (const tag of ['div', 'main', 'button']) {
+      const el = view.document.createElement(tag)
+      const limit = tag === 'button' ? 488 : 7996
+      el.textContent = 'a'.repeat(limit) + ' ' + secret
+      body.replaceChildren(el)
+      const snap = await inspect(view)
+      assert.ok(snap.text.length <= 8000)
+      assert.match(snap.text, /\[敏感内容已隐藏\]/)
+      assert.ok(!snap.text.includes(secret.slice(0, 6)), tag)
+      if (tag === 'button') {
+        snap.accept()
+        const prompt = prepare(view, { kind: 'click', ref: reference(snap, 'button') }).prompt
+        assert.ok(!prompt.includes(secret.slice(0, 6)))
+      }
+    }
+  }
+})
+
 test('file, nested frame, closed shadow and dialog boundaries, visible table text', async t => {
   const view = page(t)
   const { body } = view.document

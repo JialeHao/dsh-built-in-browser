@@ -1,4 +1,4 @@
-import { redact } from './preferences.js';
+import { redact, snapshotExcerpt } from './preferences.js';
 import { isMainFrameNavigation } from './sidebar.js';
 export function validate(action) {
     switch (action.kind) {
@@ -72,7 +72,10 @@ export function isPrivateHost(url) {
 function page(request) {
     const visible = (el) => !el.closest('[hidden],[inert]') &&
         el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-    const challenge = [...document.querySelectorAll('input[type=password],input[autocomplete~=one-time-code],iframe[src*="captcha" i],input[name*="captcha" i],[data-sitekey]')].some(visible);
+    const credentials = 'input[type=password],input[autocomplete~="one-time-code" i],input[name*="captcha" i]';
+    const widgets = '.g-recaptcha,.h-captcha,.cf-turnstile,iframe[src*="captcha" i],iframe[src*="challenges.cloudflare.com" i]';
+    const challenge = [...document.querySelectorAll(credentials)].some(visible) ||
+        [...document.querySelectorAll(widgets)].some(el => visible(el) && !el.closest('.grecaptcha-badge,[data-size="invisible"]'));
     if (challenge)
         return { blocked: true };
     const selector = 'a[href],button,input,select,textarea,[role="button"]';
@@ -100,12 +103,14 @@ function page(request) {
         const state = element instanceof HTMLSelectElement
             ? ' 选项 ' + [...element.options].slice(0, 30).map(o => (o.selected ? '✓' : '') + (o.matches(':disabled') ? '禁用 ' : '') + o.label).join(' / ')
             : element.matches('input[type=checkbox],input[type=radio]') ? (element.checked ? ' 已选' : ' 未选') : '';
-        const name = ((element instanceof HTMLSelectElement ? element.getAttribute('aria-label') || element.id : label || '') + state).replace(/\s+/g, ' ').slice(0, 500);
+        // Include bounded context beyond the display limits so the client can mask
+        // credentials spanning a cutoff. No raw guest text goes directly to RPC.
+        const name = ((element instanceof HTMLSelectElement ? element.getAttribute('aria-label') || element.id : label || '') + state).replace(/\s+/g, ' ').slice(0, 500 + 512);
         const key = JSON.stringify([id, performance.timeOrigin, location.href, index, element.tagName,
             element.id, element.getAttribute('type'), element.getAttribute('href'), name]);
         return { key, label: element.tagName.toLowerCase() + ' ' + name };
     });
-    const text = document.body?.innerText.slice(0, 8000) ?? '';
+    const text = document.body?.innerText.slice(0, 8000 + 512) ?? '';
     // Compare visible text without keeping a second copy of the page between calls.
     let hash = 0;
     for (let i = 0; i < text.length; i++)
@@ -119,7 +124,7 @@ function page(request) {
             /^(loading|加载中|正在加载)[.… ]*$/i.test(content || text.trim()) ||
             (!text.trim() && !items.length);
         return { items: items.map((item, index) => ({ label: item.label, key: id + ':' + index })),
-            text: (content || text).slice(0, 8000), busy };
+            text: (content || text).slice(0, 8000 + 512), busy };
     }
     if (!previous || previous.signature !== signature ||
         controls.some((node, i) => previous.nodes[i] !== node))
@@ -191,15 +196,16 @@ export async function inspect(view, scope = '', lifetime) {
         if (typeof item.label !== 'string' || typeof item.key !== 'string')
             throw new Error('元素格式异常');
         const ref = 'e' + ++sequence;
-        const line = '[' + ref + '] ' + item.label + '\n';
+        const label = snapshotExcerpt(item.label, 500);
+        const line = '[' + ref + '] ' + label + '\n';
         if (listing.length + line.length > 4500)
             break;
         listing += line;
-        items.set(ref, { key: item.key, label: redact(item.label) });
+        items.set(ref, { key: item.key, label });
     }
     return {
         busy: data.busy,
-        text: redact(listing + data.text.slice(0, 8000)).slice(0, 8000),
+        text: listing + snapshotExcerpt(data.text, 8000 - listing.length),
         accept() {
             if (lifetime?.aborted)
                 return;

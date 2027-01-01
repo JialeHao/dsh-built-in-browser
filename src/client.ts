@@ -1,4 +1,4 @@
-import { Preferences, needsReview, redact } from './preferences.js'
+import { HIDDEN_EMAIL, Preferences, needsReview, redact } from './preferences.js'
 import { registerSettings } from './settings.js'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
@@ -47,7 +47,8 @@ function review(text: string, signal: AbortSignal, action: boolean, preferences:
   preferences.refresh()
   // `locked` never offers a session grant; `gate` only asks until the session is trusted.
   const locked = force || needsReview(key, text)
-  if (!locked && (gate ? preferences.trustsPrivatePages(sessionKey) : preferences.enabled(sessionKey))) return text
+  const maskedEmail = text.includes(HIDDEN_EMAIL)
+  if (!locked && (gate ? preferences.trustsPrivatePages(sessionKey) : preferences.enabled(sessionKey, maskedEmail))) return text
   const dialog = document.createElement('dialog')
   const label = document.createElement('p')
   label.textContent = action ? '允许在当前 DSH 右侧栏执行以下操作吗？' : '允许将以下网页文字发送给当前 DSH 会话的模型吗？请先删除敏感内容。'

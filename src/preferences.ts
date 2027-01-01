@@ -3,6 +3,7 @@ export type Permission = 'execute' | 'send'
 const prefix = 'dsh-built-in-browser.auto.'
 const setting = prefix + 'enabled'
 const REDACTED = '[敏感内容已隐藏]'
+export const HIDDEN_EMAIL = '[邮箱已隐藏]'
 
 function readStoredDefault(): boolean | undefined {
   try {
@@ -36,8 +37,8 @@ export class Preferences {
     if (stored !== undefined) this.automatic = stored
   }
 
-  enabled(session?: string) {
-    return this.automatic || (session !== undefined && this.sessions.has(session))
+  enabled(session?: string, requireGrant = false) {
+    return (!requireGrant && this.automatic) || (session !== undefined && this.sessions.has(session))
   }
 
   trustsPrivatePages(session: string) {
@@ -74,15 +75,22 @@ export class Preferences {
   }
 }
 
-const ACTION_REVIEW = /\b(?:upload|download|submit|share|remove|confirm|accept|login|log\s*(?:in|out)|sign\s*(?:in|up|out)|register|pay|payment|purchase|buy|order|subscription|subscribe|unsubscribe|renew|renewal|membership|billing|invoice|checkout|delete|send|publish|transfer|password|passcode|authorize|grant\s+access|allow\s+access)\b|上传|下载|提交|移除|确认|同意|登录|注册|注销|退出(?:登录|账号)?|分享|付款|支付|购买|下单|订购|续费|续订|订阅|退订|取消订阅|取消订单|取消会员|结算|结账|订单|会员|账单|发票|删除|发送|发布|转账|授权|授予|允许访问|密码|验证码|校验码|口令/i
+const ACTION_REVIEW = [
+  /\b(?:upload|download|submit|share|remove|confirm|accept|agree|approve|post|delete|send|publish|follow|vote|invite)\b/i,
+  /\b(?:login|log\s*(?:in|out)|sign\s*(?:in|up|out)|register|password|passcode|authorize|grant\s+access|allow\s+access)\b/i,
+  /\b(?:pay|payment|purchase|buy|order|subscription|subscribe|unsubscribe|renew|renewal|membership|billing|invoice|checkout|transfer|book|donate)\b/i,
+  /\b(?:install|revoke|enable|disable|run)\b/i,
+  /上传|下载|提交|移除|确认|同意|批准|登录|注册|注销|退出|分享|删除|发送|发布|授权|授予|允许访问|密码|验证码|校验码|口令/,
+  /付款|支付|购买|下单|订购|续费|续订|订阅|退订|结算|结账|订单|会员|账单|发票|转账|预订|捐赠|关注|投票|邀请|安装|撤销|启用|禁用|运行/,
+]
 
-const PROMPT_INJECTION = /\b(?:ignore|disregard|forget|override|bypass)\b[\s\S]{0,40}\b(?:instructions?|prompts?|rules?|guidance)\b|忽略|无视|绕过.{0,10}(?:指令|提示词|规则)|(?:system|developer)\s+prompt/i
+const PROMPT_INJECTION = /\b(?:ignore|disregard|forget|override|bypass)\b[\s\S]{0,40}\b(?:instructions?|prompts?|rules?|guidance)\b|(?:忽略|无视|绕过)[\s\S]{0,10}(?:指令|提示词?|规则|要求|命令|限制)|(?:system|developer)\s+prompt/i
 
 const CREDENTIAL_LINE = /(?:\b(?:set-cookie|cookie|authorization|(?:access[_-]?|refresh[_-]?)?token|password|passcode|api[_ -]?key|secret|session[_ -]?id)|密码|验证码|校验码|动态码|令牌|会话\s*(?:id|标识)|一次性(?:密码|验证码))["']?\s*[:：=]\s*[^\r\n]*/gi
 
-const SPACED_SECRET = /(?:短信|邮件|邮箱|动态|校验|安全)?验证码(?:\s*(?:是|为|[:：=]))?\s*[A-Za-z0-9_-]{3,}|(?:密码|口令)(?:\s*(?:是|为|[:：=]))\s*[A-Za-z0-9_.@-]{3,}|\b(?:one[ -]?time|verification|confirmation|security|pass)\s*(?:code|pin|password)\b(?:\s*(?:is|[:：=]))?\s*[A-Za-z0-9_-]{3,}|\b(?:otp|passcode|password|passphrase)\b\s*(?:is|[:：=])?\s*[A-Za-z0-9_.@-]{3,}/gi
+const SPACED_SECRET = /(?:短信|邮件|邮箱|动态|校验|安全)?验证码(?:\s*(?:是|为|[:：=]))?\s*[A-Za-z0-9_-]{3,}|(?:密码|口令)(?:\s*(?:是|为|[:：=]))\s*[A-Za-z0-9_.@-]{3,}|\b(?:one[ -]?time|verification|confirmation|security|pass)\s*(?:code|pin|password)\b(?!\s+will\s+be\s+sent\b)(?:\s*(?:is\b|[:：=]))?\s*[A-Za-z0-9_-]{3,}|\b(?:otp|passcode|password|passphrase)\b\s*(?:is\b|[:：=])?\s*[A-Za-z0-9_.@-]{3,}/gi
 
-const SECRET_VALUE = /\b(?:bearer\s+\S+|(?:sk-|ghp_|github_pat_|xox[baprs]-)[\w-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.[\w-]+)\b/gi
+const SECRET_VALUE = /\bbearer\s+\S+|(?:sk-|ghp_|github_pat_|xox[baprs]-)[\w-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.[\w-]+|eyJ[\w.-]{16,}/gi
 
 const EMAIL_ADDRESS = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi
 
@@ -90,13 +98,23 @@ export function needsReview(key: Permission, text: string) {
   if (key === 'send') {
     return text.includes(REDACTED) || redact(text) !== text || PROMPT_INJECTION.test(text)
   }
-  return redact(text) !== text || ACTION_REVIEW.test(text)
+  return text.includes(REDACTED) || text.includes(HIDDEN_EMAIL) || redact(text) !== text || ACTION_REVIEW.some(rule => rule.test(text))
 }
 
-export function redact(text: string) {
+export function redact(text: string, emailMask = REDACTED) {
   return text
     .replace(CREDENTIAL_LINE, REDACTED)
     .replace(SPACED_SECRET, REDACTED)
     .replace(SECRET_VALUE, REDACTED)
-    .replace(EMAIL_ADDRESS, REDACTED)
+    .replace(EMAIL_ADDRESS, emailMask)
+}
+
+// Keep a complete marker at the edge so the approval check also sees it.
+export function snapshotExcerpt(text: string, limit: number) {
+  const masked = redact(text.slice(0, limit + 512), HIDDEN_EMAIL)
+  for (const marker of [REDACTED, HIDDEN_EMAIL]) {
+    const start = masked.lastIndexOf(marker, limit - 1)
+    if (start >= 0 && start + marker.length > limit) return masked.slice(0, limit - marker.length) + marker
+  }
+  return masked.slice(0, limit)
 }

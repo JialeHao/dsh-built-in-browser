@@ -32,6 +32,7 @@ module.exports = __toCommonJS(client_exports);
 var prefix = "dsh-built-in-browser.auto.";
 var setting = prefix + "enabled";
 var REDACTED = "[\u654F\u611F\u5185\u5BB9\u5DF2\u9690\u85CF]";
+var HIDDEN_EMAIL = "[\u90AE\u7BB1\u5DF2\u9690\u85CF]";
 function readStoredDefault() {
   try {
     const current = localStorage.getItem(setting);
@@ -58,8 +59,8 @@ var Preferences = class {
     const stored = readStoredDefault();
     if (stored !== void 0) this.automatic = stored;
   }
-  enabled(session) {
-    return this.automatic || session !== void 0 && this.sessions.has(session);
+  enabled(session, requireGrant = false) {
+    return !requireGrant && this.automatic || session !== void 0 && this.sessions.has(session);
   }
   trustsPrivatePages(session) {
     return this.sessions.get(session) === true;
@@ -89,20 +90,35 @@ var Preferences = class {
     }
   }
 };
-var ACTION_REVIEW = /\b(?:upload|download|submit|share|remove|confirm|accept|login|log\s*(?:in|out)|sign\s*(?:in|up|out)|register|pay|payment|purchase|buy|order|subscription|subscribe|unsubscribe|renew|renewal|membership|billing|invoice|checkout|delete|send|publish|transfer|password|passcode|authorize|grant\s+access|allow\s+access)\b|上传|下载|提交|移除|确认|同意|登录|注册|注销|退出(?:登录|账号)?|分享|付款|支付|购买|下单|订购|续费|续订|订阅|退订|取消订阅|取消订单|取消会员|结算|结账|订单|会员|账单|发票|删除|发送|发布|转账|授权|授予|允许访问|密码|验证码|校验码|口令/i;
-var PROMPT_INJECTION = /\b(?:ignore|disregard|forget|override|bypass)\b[\s\S]{0,40}\b(?:instructions?|prompts?|rules?|guidance)\b|忽略|无视|绕过.{0,10}(?:指令|提示词|规则)|(?:system|developer)\s+prompt/i;
+var ACTION_REVIEW = [
+  /\b(?:upload|download|submit|share|remove|confirm|accept|agree|approve|post|delete|send|publish|follow|vote|invite)\b/i,
+  /\b(?:login|log\s*(?:in|out)|sign\s*(?:in|up|out)|register|password|passcode|authorize|grant\s+access|allow\s+access)\b/i,
+  /\b(?:pay|payment|purchase|buy|order|subscription|subscribe|unsubscribe|renew|renewal|membership|billing|invoice|checkout|transfer|book|donate)\b/i,
+  /\b(?:install|revoke|enable|disable|run)\b/i,
+  /上传|下载|提交|移除|确认|同意|批准|登录|注册|注销|退出|分享|删除|发送|发布|授权|授予|允许访问|密码|验证码|校验码|口令/,
+  /付款|支付|购买|下单|订购|续费|续订|订阅|退订|结算|结账|订单|会员|账单|发票|转账|预订|捐赠|关注|投票|邀请|安装|撤销|启用|禁用|运行/
+];
+var PROMPT_INJECTION = /\b(?:ignore|disregard|forget|override|bypass)\b[\s\S]{0,40}\b(?:instructions?|prompts?|rules?|guidance)\b|(?:忽略|无视|绕过)[\s\S]{0,10}(?:指令|提示词?|规则|要求|命令|限制)|(?:system|developer)\s+prompt/i;
 var CREDENTIAL_LINE = /(?:\b(?:set-cookie|cookie|authorization|(?:access[_-]?|refresh[_-]?)?token|password|passcode|api[_ -]?key|secret|session[_ -]?id)|密码|验证码|校验码|动态码|令牌|会话\s*(?:id|标识)|一次性(?:密码|验证码))["']?\s*[:：=]\s*[^\r\n]*/gi;
-var SPACED_SECRET = /(?:短信|邮件|邮箱|动态|校验|安全)?验证码(?:\s*(?:是|为|[:：=]))?\s*[A-Za-z0-9_-]{3,}|(?:密码|口令)(?:\s*(?:是|为|[:：=]))\s*[A-Za-z0-9_.@-]{3,}|\b(?:one[ -]?time|verification|confirmation|security|pass)\s*(?:code|pin|password)\b(?:\s*(?:is|[:：=]))?\s*[A-Za-z0-9_-]{3,}|\b(?:otp|passcode|password|passphrase)\b\s*(?:is|[:：=])?\s*[A-Za-z0-9_.@-]{3,}/gi;
-var SECRET_VALUE = /\b(?:bearer\s+\S+|(?:sk-|ghp_|github_pat_|xox[baprs]-)[\w-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.[\w-]+)\b/gi;
+var SPACED_SECRET = /(?:短信|邮件|邮箱|动态|校验|安全)?验证码(?:\s*(?:是|为|[:：=]))?\s*[A-Za-z0-9_-]{3,}|(?:密码|口令)(?:\s*(?:是|为|[:：=]))\s*[A-Za-z0-9_.@-]{3,}|\b(?:one[ -]?time|verification|confirmation|security|pass)\s*(?:code|pin|password)\b(?!\s+will\s+be\s+sent\b)(?:\s*(?:is\b|[:：=]))?\s*[A-Za-z0-9_-]{3,}|\b(?:otp|passcode|password|passphrase)\b\s*(?:is\b|[:：=])?\s*[A-Za-z0-9_.@-]{3,}/gi;
+var SECRET_VALUE = /\bbearer\s+\S+|(?:sk-|ghp_|github_pat_|xox[baprs]-)[\w-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.[\w-]+|eyJ[\w.-]{16,}/gi;
 var EMAIL_ADDRESS = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 function needsReview(key, text) {
   if (key === "send") {
     return text.includes(REDACTED) || redact(text) !== text || PROMPT_INJECTION.test(text);
   }
-  return redact(text) !== text || ACTION_REVIEW.test(text);
+  return text.includes(REDACTED) || text.includes(HIDDEN_EMAIL) || redact(text) !== text || ACTION_REVIEW.some((rule) => rule.test(text));
 }
-function redact(text) {
-  return text.replace(CREDENTIAL_LINE, REDACTED).replace(SPACED_SECRET, REDACTED).replace(SECRET_VALUE, REDACTED).replace(EMAIL_ADDRESS, REDACTED);
+function redact(text, emailMask = REDACTED) {
+  return text.replace(CREDENTIAL_LINE, REDACTED).replace(SPACED_SECRET, REDACTED).replace(SECRET_VALUE, REDACTED).replace(EMAIL_ADDRESS, emailMask);
+}
+function snapshotExcerpt(text, limit) {
+  const masked = redact(text.slice(0, limit + 512), HIDDEN_EMAIL);
+  for (const marker of [REDACTED, HIDDEN_EMAIL]) {
+    const start = masked.lastIndexOf(marker, limit - 1);
+    if (start >= 0 && start + marker.length > limit) return masked.slice(0, limit - marker.length) + marker;
+  }
+  return masked.slice(0, limit);
 }
 
 // src/settings.ts
@@ -258,7 +274,9 @@ function isPrivateHost(url) {
 }
 function page(request) {
   const visible = (el) => !el.closest("[hidden],[inert]") && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-  const challenge = [...document.querySelectorAll('input[type=password],input[autocomplete~=one-time-code],iframe[src*="captcha" i],input[name*="captcha" i],[data-sitekey]')].some(visible);
+  const credentials = 'input[type=password],input[autocomplete~="one-time-code" i],input[name*="captcha" i]';
+  const widgets = '.g-recaptcha,.h-captcha,.cf-turnstile,iframe[src*="captcha" i],iframe[src*="challenges.cloudflare.com" i]';
+  const challenge = [...document.querySelectorAll(credentials)].some(visible) || [...document.querySelectorAll(widgets)].some((el) => visible(el) && !el.closest('.grecaptcha-badge,[data-size="invisible"]'));
   if (challenge) return { blocked: true };
   const selector2 = 'a[href],button,input,select,textarea,[role="button"]';
   const controls = [...document.querySelectorAll(selector2)].filter((element2) => {
@@ -275,7 +293,7 @@ function page(request) {
   const items = controls.map((element2, index2) => {
     const label = element2.getAttribute("aria-label") || element2.getAttribute("placeholder") || element2.innerText || (element2.matches("input[type=submit],input[type=button]") ? element2.getAttribute("value") : "") || element2.id;
     const state = element2 instanceof HTMLSelectElement ? " \u9009\u9879 " + [...element2.options].slice(0, 30).map((o) => (o.selected ? "\u2713" : "") + (o.matches(":disabled") ? "\u7981\u7528 " : "") + o.label).join(" / ") : element2.matches("input[type=checkbox],input[type=radio]") ? element2.checked ? " \u5DF2\u9009" : " \u672A\u9009" : "";
-    const name = ((element2 instanceof HTMLSelectElement ? element2.getAttribute("aria-label") || element2.id : label || "") + state).replace(/\s+/g, " ").slice(0, 500);
+    const name = ((element2 instanceof HTMLSelectElement ? element2.getAttribute("aria-label") || element2.id : label || "") + state).replace(/\s+/g, " ").slice(0, 500 + 512);
     const key = JSON.stringify([
       id,
       performance.timeOrigin,
@@ -289,7 +307,7 @@ function page(request) {
     ]);
     return { key, label: element2.tagName.toLowerCase() + " " + name };
   });
-  const text = document.body?.innerText.slice(0, 8e3) ?? "";
+  const text = document.body?.innerText.slice(0, 8e3 + 512) ?? "";
   let hash = 0;
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash, 31) + text.charCodeAt(i) | 0;
   const signature = JSON.stringify([hash, items]);
@@ -300,7 +318,7 @@ function page(request) {
     const busy = main?.matches("[aria-busy=true]") || /^(loading|加载中|正在加载)[.… ]*$/i.test(content || text.trim()) || !text.trim() && !items.length;
     return {
       items: items.map((item, index2) => ({ label: item.label, key: id + ":" + index2 })),
-      text: (content || text).slice(0, 8e3),
+      text: (content || text).slice(0, 8e3 + 512),
       busy
     };
   }
@@ -363,14 +381,15 @@ async function inspect(view, scope = "", lifetime) {
   for (const item of data.items.slice(0, 100)) {
     if (typeof item.label !== "string" || typeof item.key !== "string") throw new Error("\u5143\u7D20\u683C\u5F0F\u5F02\u5E38");
     const ref = "e" + ++sequence;
-    const line = "[" + ref + "] " + item.label + "\n";
+    const label = snapshotExcerpt(item.label, 500);
+    const line = "[" + ref + "] " + label + "\n";
     if (listing.length + line.length > 4500) break;
     listing += line;
-    items.set(ref, { key: item.key, label: redact(item.label) });
+    items.set(ref, { key: item.key, label });
   }
   return {
     busy: data.busy,
-    text: redact(listing + data.text.slice(0, 8e3)).slice(0, 8e3),
+    text: listing + snapshotExcerpt(data.text, 8e3 - listing.length),
     accept() {
       if (lifetime?.aborted) return;
       references.set(view, { scope, items, filled: /* @__PURE__ */ new Set() });
@@ -520,7 +539,8 @@ function review(text, signal, action, preferences, sessionKey, force = false, ga
   const key = action ? "execute" : "send";
   preferences.refresh();
   const locked = force || needsReview(key, text);
-  if (!locked && (gate ? preferences.trustsPrivatePages(sessionKey) : preferences.enabled(sessionKey))) return text;
+  const maskedEmail = text.includes(HIDDEN_EMAIL);
+  if (!locked && (gate ? preferences.trustsPrivatePages(sessionKey) : preferences.enabled(sessionKey, maskedEmail))) return text;
   const dialog = document.createElement("dialog");
   const label = document.createElement("p");
   label.textContent = action ? "\u5141\u8BB8\u5728\u5F53\u524D DSH \u53F3\u4FA7\u680F\u6267\u884C\u4EE5\u4E0B\u64CD\u4F5C\u5417\uFF1F" : "\u5141\u8BB8\u5C06\u4EE5\u4E0B\u7F51\u9875\u6587\u5B57\u53D1\u9001\u7ED9\u5F53\u524D DSH \u4F1A\u8BDD\u7684\u6A21\u578B\u5417\uFF1F\u8BF7\u5148\u5220\u9664\u654F\u611F\u5185\u5BB9\u3002";

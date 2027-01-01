@@ -246,6 +246,24 @@ test('a private host gates automatic snapshots until the session is trusted', as
   assert.equal(shown.length, 1)
 })
 
+test('masked contact details allow an explicit grant, credentials still require one-time review', async t => {
+  const { run, guest, shown, buttons, open, press } = await clientFixture(t, 'https://example.org/')
+  guest.executeJavaScript = async () => ({ items: [], text: 'Contact user@example.org' })
+  const first = run()
+  await waitFor(open)
+  assert.equal(open().querySelector('textarea').value, 'Contact [邮箱已隐藏]')
+  press('本会话自动执行并发送')
+  assert.equal(await first, 'Contact [邮箱已隐藏]')
+  assert.equal(await run(), 'Contact [邮箱已隐藏]')
+  assert.equal(shown.length, 1)
+  guest.executeJavaScript = async () => ({ items: [], text: '验证码 123456' })
+  const second = run()
+  await waitFor(open)
+  assert.equal(buttons().length, 2)
+  press('发送预览内容')
+  assert.equal(await second, '[敏感内容已隐藏]')
+})
+
 test('automatic navigation to a private host asks first; public navigation stays automatic', async t => {
   const { guest, run, shown, open, press } = await clientFixture(t, 'https://example.org/')
   const loaded = []
