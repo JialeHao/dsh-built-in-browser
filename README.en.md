@@ -6,6 +6,10 @@ Use the browser in the current DeepSeek Harness Desktop session’s right sideba
 
 **New installations automatically perform browser actions and send page text and control labels to the model.** Use this only on trusted pages. For manual review, turn off **Automatically perform browser actions and send page content** on the installed plugin’s detail page. Upgrades preserve an explicit opt-out.
 
+![30-second demo in Chinese. The sidebar looks up the DSH version for plugin 1.0.4, reads the result and asks again after manual takeover.](media/sidebar-demo.gif)
+
+An offline script drives the plugin in the native DSH sidebar component. The left panel shows the steps. The recording includes the actual approval dialogs and uses a [local sample page](CONTRIBUTING.md#复现版本查询).
+
 ## Install
 
 Version 1.0.4 targets **DSH Desktop 0.4.0-rc.2**. Web and CLI hosts do not register the browser tools. This version passed Electron component tests and offline tool calls in the installed macOS app. Online model testing is pending.

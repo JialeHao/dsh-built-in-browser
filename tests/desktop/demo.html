@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>内置浏览器 · 版本查询</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #162945; background: #fff }
+    main { margin: auto; max-width: 660px; padding: 34px clamp(18px, 6vw, 42px) }
+    header, .row, .details, .bar { display: flex; align-items: center; gap: 12px }
+    header { font-size: 15px; font-weight: 600; color: #485e79 }
+    header svg { color: #2867e9 }
+    header span { margin-left: auto; color: #496785; font-size: 14px; font-weight: 400 }
+    h1 { font-size: 30px; letter-spacing: -.5px; margin: 28px 0 6px }
+    p { margin: 0 0 20px; color: #586d89 }
+    input, button { appearance: none; border-radius: 10px; height: 50px; font: inherit }
+    input { width: 100%; min-width: 0; border: 1.5px solid #b5c3d6; padding: 0 15px; color: #142a47; font-size: 19px }
+    input:focus, input:not(:placeholder-shown) { outline: 3px solid #e5eeff; border-color: #3472ee }
+    button { flex: 0 0 104px; background: #225edf; color: white; font-weight: 600; border: none; cursor: pointer }
+    button:active, button.busy { background: #183c93; transform: translateY(2px) }
+    output { display: block; margin-top: 26px; border-radius: 14px; padding: 20px; background: #f3f6fb; min-height: 152px }
+    .bar { color: #506782; font-size: 15px; font-weight: 600 }
+    .bar:before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: #8ea3bc }
+    strong { display: block; font-size: 23px; margin: 12px 0 10px; font-weight: 650; line-height: 1.35 }
+    .details { gap: 22px; color: #526785; font-size: 15px; flex-wrap: wrap }
+    .found { background: #e7f8f2; color: #094d43 }
+    .found .bar, .found .details { color: #186657 }
+    .found .bar:before { background: #039d7c }
+  </style>
+  <main>
+    <header>
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+        <path d="M2 7 12 2l10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/>
+      </svg>
+      内置浏览器<span>本地示例</span>
+    </header>
+    <h1>版本兼容性查询</h1>
+    <p>输入插件版本，查看适用的 DSH 桌面版。</p>
+    <div class="row">
+      <input type="search" aria-label="插件版本" placeholder="插件版本" autocomplete="off">
+      <button type="button">查询</button>
+    </div>
+    <output aria-live="polite">
+      <div class="bar">等待查询</div>
+      <strong>尚未选择版本</strong>
+      <div class="details">可查版本为 1.0.3 和 1.0.4</div>
+    </output>
+  </main>
+  <script>
+    const versions = new Map([['1.0.3', '0.3.0-rc.5'], ['1.0.4', '0.4.0-rc.2']])
+    const input = document.querySelector('input')
+    const button = document.querySelector('button')
+    const output = document.querySelector('output')
+    let queries = 0
+    let presses = 0
+    button.addEventListener('pointerdown', () => presses++)
+    button.addEventListener('click', () => {
+      const version = input.value.trim()
+      const host = versions.get(version)
+      const receipt = crypto.getRandomValues(new Uint16Array(1))[0].toString(16).padStart(4, '0').toUpperCase()
+      queries++
+      button.classList.add('busy')
+      setTimeout(() => button.classList.remove('busy'), 420)
+      output.classList.toggle('found', !!host)
+      output.querySelector('.bar').textContent = host ? '已匹配插件 ' + version : '未匹配'
+      output.querySelector('strong').textContent = host ? 'DSH Desktop ' + host : '请使用示例中的插件版本'
+      output.querySelector('.details').textContent = '查询 ' + queries + ' 次　按下 ' + presses + ' 次　回执 ' + receipt
+    })
+  </script>
+</html>

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 
-const page = readFileSync(new URL('./page.html', import.meta.url))
+const page = readFileSync(new URL(process.argv.includes('--demo') ? './demo.html' : './page.html', import.meta.url))
 const host = '127.0.0.1'
 const server = createServer((request, response) => {
   if (request.method !== 'GET' || request.url !== '/' || request.headers.host !== host + ':' + server.address().port) {
