@@ -46,6 +46,35 @@ export function validate(action: Action): Action {
   return action
 }
 
+function privateRange(a: number, b: number) {
+  return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224
+}
+
+/**
+ * Whether a URL points at the user's own machine or network. Such pages are reached
+ * with the user's own sessions and services, so the renderer confirms every operation
+ * and text send unless the user trusts the session.
+ */
+export function isPrivateHost(url: string) {
+  let host: string
+  try { host = new URL(url).hostname } catch { return true }
+  // WHATWG normalises odd IPv4 spellings (127.1, 0x7f.0.0.1, 2130706433) for us.
+  if (host.startsWith('[')) {
+    const ip = host.slice(1, -1)
+    const mapped = /^::ffff:([0-9a-f]{1,4}):[0-9a-f]{1,4}$/.exec(ip)
+    if (mapped) {
+      const high = parseInt(mapped[1], 16)
+      return privateRange(high >> 8, high & 255)
+    }
+    return ip.startsWith('::') || /^(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]|ff[0-9a-f]{2}):/.test(ip)
+  }
+  const name = host.replace(/\.+$/, '')
+  if (!name.includes('.') || /(?:^|\.)(?:localhost|local|lan|internal|home\.arpa)$/.test(name)) return true
+  const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(name)
+  return !!v4 && privateRange(Number(v4[1]), Number(v4[2]))
+}
+
 // Runs inside the guest. Keep this function self-contained and pass data as JSON.
 function page(request?: { key: string; action: ElementAction }) {
   const visible = (el: Element) => !el.closest('[hidden],[inert]') &&

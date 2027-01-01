@@ -17,7 +17,8 @@ function readStoredDefault() {
     return undefined;
 }
 export class Preferences {
-    sessions = new Set();
+    // A grant made on a public page does not include local or intranet pages.
+    sessions = new Map();
     automatic = true;
     listeners = new Set();
     subscribe = (listener) => {
@@ -33,8 +34,11 @@ export class Preferences {
     enabled(session) {
         return this.automatic || (session !== undefined && this.sessions.has(session));
     }
-    allowSession(session) {
-        this.sessions.add(session);
+    trustsPrivatePages(session) {
+        return this.sessions.get(session) === true;
+    }
+    allowSession(session, includePrivate = false) {
+        this.sessions.set(session, includePrivate || this.trustsPrivatePages(session));
         this.notify();
     }
     /** Re-read a choice saved by another window, including its effect on this window's grants. */

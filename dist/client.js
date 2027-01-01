@@ -43,7 +43,8 @@ function readStoredDefault() {
   return void 0;
 }
 var Preferences = class {
-  sessions = /* @__PURE__ */ new Set();
+  // A grant made on a public page does not include local or intranet pages.
+  sessions = /* @__PURE__ */ new Map();
   automatic = true;
   listeners = /* @__PURE__ */ new Set();
   subscribe = (listener) => {
@@ -60,8 +61,11 @@ var Preferences = class {
   enabled(session) {
     return this.automatic || session !== void 0 && this.sessions.has(session);
   }
-  allowSession(session) {
-    this.sessions.add(session);
+  trustsPrivatePages(session) {
+    return this.sessions.get(session) === true;
+  }
+  allowSession(session, includePrivate = false) {
+    this.sessions.set(session, includePrivate || this.trustsPrivatePages(session));
     this.notify();
   }
   /** Re-read a choice saved by another window, including its effect on this window's grants. */
@@ -227,6 +231,30 @@ function validate(action) {
     throw new Error("\u8BF7\u53EA\u586B\u5199\u4E0D\u8D85\u8FC7 1000 \u5B57\u7B26\u7684\u975E\u654F\u611F\u5185\u5BB9");
   }
   return action;
+}
+function privateRange(a, b) {
+  return a === 0 || a === 10 || a === 127 || a === 100 && b >= 64 && b <= 127 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a >= 224;
+}
+function isPrivateHost(url) {
+  let host;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return true;
+  }
+  if (host.startsWith("[")) {
+    const ip = host.slice(1, -1);
+    const mapped = /^::ffff:([0-9a-f]{1,4}):[0-9a-f]{1,4}$/.exec(ip);
+    if (mapped) {
+      const high = parseInt(mapped[1], 16);
+      return privateRange(high >> 8, high & 255);
+    }
+    return ip.startsWith("::") || /^(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]|ff[0-9a-f]{2}):/.test(ip);
+  }
+  const name = host.replace(/\.+$/, "");
+  if (!name.includes(".") || /(?:^|\.)(?:localhost|local|lan|internal|home\.arpa)$/.test(name)) return true;
+  const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(name);
+  return !!v4 && privateRange(Number(v4[1]), Number(v4[2]));
 }
 function page(request) {
   const visible = (el) => !el.closest("[hidden],[inert]") && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
@@ -484,11 +512,15 @@ function currentSession(sidebar) {
   if (!document.hasFocus() || document.visibilityState !== "visible") return;
   return sidebar.commandTarget(null)?.sessionId;
 }
-function review(text, signal, action, preferences, sessionKey, force = false) {
+function parkGuestFocus() {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active.matches('webview[data-sidebar-browser-frame="webview"]')) active.blur();
+}
+function review(text, signal, action, preferences, sessionKey, force = false, gate = false) {
   const key = action ? "execute" : "send";
   preferences.refresh();
-  const sensitive = force || needsReview(key, text);
-  if (!sensitive && preferences.enabled(sessionKey)) return text;
+  const locked = force || needsReview(key, text);
+  if (!locked && (gate ? preferences.trustsPrivatePages(sessionKey) : preferences.enabled(sessionKey))) return text;
   const dialog = document.createElement("dialog");
   const label = document.createElement("p");
   label.textContent = action ? "\u5141\u8BB8\u5728\u5F53\u524D DSH \u53F3\u4FA7\u680F\u6267\u884C\u4EE5\u4E0B\u64CD\u4F5C\u5417\uFF1F" : "\u5141\u8BB8\u5C06\u4EE5\u4E0B\u7F51\u9875\u6587\u5B57\u53D1\u9001\u7ED9\u5F53\u524D DSH \u4F1A\u8BDD\u7684\u6A21\u578B\u5417\uFF1F\u8BF7\u5148\u5220\u9664\u654F\u611F\u5185\u5BB9\u3002";
@@ -505,20 +537,21 @@ function review(text, signal, action, preferences, sessionKey, force = false) {
   dialog.append(label, preview, document.createElement("br"), cancel, send);
   const automatic = document.createElement("button");
   automatic.textContent = "\u672C\u4F1A\u8BDD\u81EA\u52A8\u6267\u884C\u5E76\u53D1\u9001";
-  if (!sensitive) {
+  if (!locked) {
     const note = document.createElement("p");
-    note.textContent = "\u5F00\u542F\u540E\uFF0C\u672C\u7A97\u53E3\u5F53\u524D\u4F1A\u8BDD\u7684\u540E\u7EED\u7F51\u9875\u64CD\u4F5C\u548C\u6B63\u6587\u53D1\u9001\u5C06\u81EA\u52A8\u8FDB\u884C\uFF0C\u53EF\u80FD\u5305\u542B\u79C1\u5BC6\u5185\u5BB9\u3002\u53EF\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u6062\u590D\u786E\u8BA4\u3002";
+    note.textContent = gate ? "\u672C\u673A\u6216\u5185\u7F51\u9875\u9762\u9700\u8981\u786E\u8BA4\u3002\u5141\u8BB8\u672C\u4F1A\u8BDD\u81EA\u52A8\u6267\u884C\u540E\uFF0C\u672C\u7A97\u53E3\u5F53\u524D\u4F1A\u8BDD\u4E5F\u4F1A\u81EA\u52A8\u64CD\u4F5C\u5176\u4ED6\u672C\u673A\u548C\u5185\u7F51\u9875\u9762\uFF0C\u5E76\u5411\u6A21\u578B\u53D1\u9001\u6B63\u6587\u548C\u63A7\u4EF6\u5217\u8868\u3002\u53EF\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u5173\u95ED\u3002" : "\u5F00\u542F\u540E\uFF0C\u672C\u7A97\u53E3\u5F53\u524D\u4F1A\u8BDD\u7684\u540E\u7EED\u7F51\u9875\u64CD\u4F5C\u548C\u6B63\u6587\u53D1\u9001\u5C06\u81EA\u52A8\u8FDB\u884C\uFF0C\u53EF\u80FD\u5305\u542B\u79C1\u5BC6\u5185\u5BB9\u3002\u53EF\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u6062\u590D\u786E\u8BA4\u3002";
     dialog.append(note, automatic);
   }
   document.body.append(dialog);
+  parkGuestFocus();
   return new Promise((resolve, reject) => {
     const stop = () => resolve(null);
     signal.addEventListener("abort", stop, { once: true });
     cancel.onclick = stop;
     dialog.oncancel = stop;
     automatic.onclick = (event) => {
-      if (!event.isTrusted || signal.aborted || sensitive) return;
-      preferences.allowSession(sessionKey);
+      if (!event.isTrusted || signal.aborted || locked) return;
+      preferences.allowSession(sessionKey, gate);
       resolve(preview.value);
     };
     send.onclick = (event) => {
@@ -545,6 +578,7 @@ function previewImage(data, signal) {
   done.textContent = "\u5173\u95ED";
   dialog.append(image, save, done);
   document.body.append(dialog);
+  parkGuestFocus();
   return new Promise((resolve) => {
     const close = () => resolve();
     signal.addEventListener("abort", close, { once: true });
@@ -606,13 +640,14 @@ function apply(ctx) {
       const signal = AbortSignal.any([request.signal, lifetime.signal, deadline]);
       const cancel = () => request.abort();
       const sessionKey = JSON.stringify([key, session]);
-      const confirm = (content, isAction, resume = false) => review(
+      const confirm = (content, isAction, resume = false, gate = false) => review(
         content,
         signal,
         isAction,
         preferences,
         sessionKey,
-        resume || action?.kind === "select" || action?.kind === "hover" || action?.kind === "screenshot" || action?.kind === "press" || action?.kind === "reload" || action?.kind === "back" || action?.kind === "forward"
+        resume || action?.kind === "select" || action?.kind === "hover" || action?.kind === "screenshot" || action?.kind === "press" || action?.kind === "reload" || action?.kind === "back" || action?.kind === "forward",
+        gate
       );
       let text = null;
       let failed = false;
@@ -640,7 +675,7 @@ function apply(ctx) {
         void monitor();
         if (action?.kind === "open" && !hasBrowser()) {
           validate(action);
-          const consent = await confirm("\u5728\u65B0\u5185\u7F6E\u6807\u7B7E\u9875\u6253\u5F00 " + action.url, true);
+          const consent = await confirm("\u5728\u65B0\u5185\u7F6E\u6807\u7B7E\u9875\u6253\u5F00 " + action.url, true, false, isPrivateHost(action.url));
           if (consent === null || !await call("active", { session, id })) return;
           if (signal.aborted || activeSession() !== session || hasBrowser()) return;
           sidebar.openTab("browser", { params: { url: action.url } });
@@ -666,7 +701,7 @@ function apply(ctx) {
         view.addEventListener("destroyed", cancel, { signal });
         if (action) {
           const operation = prepare(view, action, scope, signal);
-          const approved2 = await confirm(operation.prompt, true, resume);
+          const approved2 = await confirm(operation.prompt, true, resume, isPrivateHost(action.kind === "open" ? action.url : url));
           if (approved2 === null || !await call("active", { session, id })) return;
           if (!stillCurrent()) return;
           if (["open", "back", "forward", "reload"].includes(action.kind)) targetVisible = () => true;
@@ -696,7 +731,7 @@ function apply(ctx) {
           read(session, signal).then(resolve, reject);
         });
         signal.throwIfAborted();
-        const approved = await confirm(snapshot2, false, resume);
+        const approved = await confirm(snapshot2, false, resume, isPrivateHost(url));
         if (approved === null || !await call("active", { session, id })) return;
         if (stillCurrent()) {
           paused.delete(view);

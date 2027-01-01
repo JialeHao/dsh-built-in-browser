@@ -2,6 +2,18 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Preferences, needsReview, redact } from '../dist/preferences.js'
 
+test('only an explicit local grant covers private pages, and revocation clears it', () => {
+  const prefs = new Preferences()
+  assert.equal(prefs.trustsPrivatePages('one'), false)
+  prefs.allowSession('one')
+  assert.equal(prefs.trustsPrivatePages('one'), false)
+  prefs.allowSession('one', true)
+  assert.equal(prefs.trustsPrivatePages('one'), true)
+  assert.equal(prefs.trustsPrivatePages('two'), false)
+  prefs.setDefault(false)
+  assert.equal(prefs.trustsPrivatePages('one'), false)
+})
+
 test('automation defaults on and manual mode supports temporary session grants', () => {
   const prefs = new Preferences()
   assert.equal(prefs.enabled(), true)

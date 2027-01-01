@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
-import { readReady, inspect, prepare, validate } from '../dist/actions.js'
+import { isPrivateHost, readReady, inspect, prepare, validate } from '../dist/actions.js'
 
 function page(t) {
   const { window } = new JSDOM(`
@@ -27,6 +27,22 @@ test('open restricts schemes and rejects embedded credentials', () => {
     assert.throws(() => validate({ kind: 'open', url }))
   }
   assert.equal(validate({ kind: 'open', url: 'https://example.org' }).url, 'https://example.org/')
+})
+
+test('loopback, private and link-local hosts are recognised; public ones are not', () => {
+  for (const url of ['http://localhost:3000/', 'http://LOCALHOST./', 'http://app.localhost/', 'http://printer.local/',
+    'http://db.internal/', 'http://127.0.0.1/', 'http://127.1/', 'http://2130706433/', 'http://10.1.2.3/',
+    'http://172.16.0.1/', 'http://172.31.255.1/', 'http://192.168.1.1/', 'http://169.254.169.254/latest/meta-data/',
+    'http://100.64.0.1/', 'http://0.0.0.0/', 'http://224.0.0.1/', 'http://[::1]/', 'http://[::ffff:127.0.0.1]/',
+    'http://nas/', 'http://router.lan/', 'http://home.arpa/', 'http://box.home.arpa/', 'http://localhost../',
+    'http://[fd00::1]/', 'http://[fe80::1]/', 'http://[ff02::1]/', 'not a url']) {
+    assert.equal(isPrivateHost(url), true, url)
+  }
+  for (const url of ['https://example.com/', 'http://localhost.example.com/', 'http://172.15.0.1/', 'http://172.32.0.1/',
+    'http://100.63.0.1/', 'http://100.128.0.1/', 'http://8.8.8.8/', 'http://[2606:4700::1111]/',
+    'https://fda.gov/', 'https://fc.example/', 'https://[::ffff:8.8.8.8]/', 'https://[fc::1]/']) {
+    assert.equal(isPrivateHost(url), false, url)
+  }
 })
 
 test('only approved references allow literal text and one click', async t => {

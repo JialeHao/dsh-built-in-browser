@@ -2,7 +2,7 @@ import { Preferences, needsReview, redact } from './preferences.js'
 import { registerSettings } from './settings.js'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
-import { invalidate, readReady, prepare, validate, type Action } from './actions.js'
+import { invalidate, isPrivateHost, readReady, prepare, validate, type Action } from './actions.js'
 import { isMainFrameNavigation, locate, sidebarReader } from './sidebar.js'
 
 export const inject = ['connection', 'workspaces', 'sidebarRight', 'slots']
@@ -35,11 +35,19 @@ function currentSession(sidebar: Sidebar) {
   return sidebar.commandTarget(null)?.sessionId
 }
 
-function review(text: string, signal: AbortSignal, action: boolean, preferences: Preferences, sessionKey: string, force = false) {
+// Prevent dialog focus restoration from looking like a manual takeover.
+function parkGuestFocus() {
+  const active = document.activeElement
+  if (active instanceof HTMLElement && active.matches('webview[data-sidebar-browser-frame="webview"]')) active.blur()
+}
+
+function review(text: string, signal: AbortSignal, action: boolean, preferences: Preferences, sessionKey: string,
+  force = false, gate = false) {
   const key = action ? 'execute' : 'send'
   preferences.refresh()
-  const sensitive = force || needsReview(key, text)
-  if (!sensitive && preferences.enabled(sessionKey)) return text
+  // `locked` never offers a session grant; `gate` only asks until the session is trusted.
+  const locked = force || needsReview(key, text)
+  if (!locked && (gate ? preferences.trustsPrivatePages(sessionKey) : preferences.enabled(sessionKey))) return text
   const dialog = document.createElement('dialog')
   const label = document.createElement('p')
   label.textContent = action ? '允许在当前 DSH 右侧栏执行以下操作吗？' : '允许将以下网页文字发送给当前 DSH 会话的模型吗？请先删除敏感内容。'
@@ -56,20 +64,22 @@ function review(text: string, signal: AbortSignal, action: boolean, preferences:
   dialog.append(label, preview, document.createElement('br'), cancel, send)
   const automatic = document.createElement('button')
   automatic.textContent = '本会话自动执行并发送'
-  if (!sensitive) {
+  if (!locked) {
     const note = document.createElement('p')
-    note.textContent = '开启后，本窗口当前会话的后续网页操作和正文发送将自动进行，可能包含私密内容。可在插件设置中恢复确认。'
+    note.textContent = gate ? '本机或内网页面需要确认。允许本会话自动执行后，本窗口当前会话也会自动操作其他本机和内网页面，并向模型发送正文和控件列表。可在插件设置中关闭。' :
+      '开启后，本窗口当前会话的后续网页操作和正文发送将自动进行，可能包含私密内容。可在插件设置中恢复确认。'
     dialog.append(note, automatic)
   }
   document.body.append(dialog)
+  parkGuestFocus()
   return new Promise<string | null>((resolve, reject) => {
     const stop = () => resolve(null)
     signal.addEventListener('abort', stop, { once: true })
     cancel.onclick = stop
     dialog.oncancel = stop
     automatic.onclick = event => {
-      if (!event.isTrusted || signal.aborted || sensitive) return
-      preferences.allowSession(sessionKey)
+      if (!event.isTrusted || signal.aborted || locked) return
+      preferences.allowSession(sessionKey, gate)
       resolve(preview.value)
     }
     send.onclick = event => {
@@ -97,6 +107,7 @@ function previewImage(data: string, signal: AbortSignal) {
   done.textContent = '关闭'
   dialog.append(image, save, done)
   document.body.append(dialog)
+  parkGuestFocus()
   return new Promise<void>(resolve => {
     const close = () => resolve()
     signal.addEventListener('abort', close, { once: true })
@@ -159,10 +170,10 @@ export function apply(ctx: Context) {
       const signal = AbortSignal.any([request.signal, lifetime.signal, deadline])
       const cancel = () => request.abort()
       const sessionKey = JSON.stringify([key, session])
-      const confirm = (content: string, isAction: boolean, resume = false) =>
+      const confirm = (content: string, isAction: boolean, resume = false, gate = false) =>
         review(content, signal, isAction, preferences, sessionKey,
           resume || action?.kind === 'select' || action?.kind === 'hover' || action?.kind === 'screenshot' || action?.kind === 'press' || action?.kind === 'reload' ||
-          action?.kind === 'back' || action?.kind === 'forward')
+          action?.kind === 'back' || action?.kind === 'forward', gate)
       let text: string | null = null
       let failed = false
       try {
@@ -188,7 +199,7 @@ export function apply(ctx: Context) {
         void monitor()
         if (action?.kind === 'open' && !hasBrowser()) {
           validate(action)
-          const consent = await confirm('在新内置标签页打开 ' + action.url, true)
+          const consent = await confirm('在新内置标签页打开 ' + action.url, true, false, isPrivateHost(action.url))
           if (consent === null || !await call('active', { session, id })) return
           if (signal.aborted || activeSession() !== session || hasBrowser()) return
           sidebar.openTab('browser', { params: { url: action.url } })
@@ -214,7 +225,8 @@ export function apply(ctx: Context) {
         view.addEventListener('destroyed', cancel, { signal })
         if (action) {
           const operation = prepare(view, action, scope, signal)
-          const approved = await confirm(operation.prompt, true, resume)
+          // Navigation is judged by where it goes; everything else by the page it acts on.
+          const approved = await confirm(operation.prompt, true, resume, isPrivateHost(action.kind === 'open' ? action.url : url))
           if (approved === null || !await call('active', { session, id })) return
           if (!stillCurrent()) return
           if (['open', 'back', 'forward', 'reload'].includes(action.kind)) targetVisible = () => true
@@ -244,7 +256,7 @@ export function apply(ctx: Context) {
           read(session, signal).then(resolve, reject)
         })
         signal.throwIfAborted()
-        const approved = await confirm(snapshot, false, resume)
+        const approved = await confirm(snapshot, false, resume, isPrivateHost(url))
         if (approved === null || !await call('active', { session, id })) return
         if (stillCurrent()) {
           paused.delete(view)

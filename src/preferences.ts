@@ -18,7 +18,8 @@ function readStoredDefault(): boolean | undefined {
 }
 
 export class Preferences {
-  private sessions = new Set<string>()
+  // A grant made on a public page does not include local or intranet pages.
+  private sessions = new Map<string, boolean>()
   private automatic = true
   private listeners = new Set<() => void>()
 
@@ -39,8 +40,12 @@ export class Preferences {
     return this.automatic || (session !== undefined && this.sessions.has(session))
   }
 
-  allowSession(session: string) {
-    this.sessions.add(session)
+  trustsPrivatePages(session: string) {
+    return this.sessions.get(session) === true
+  }
+
+  allowSession(session: string, includePrivate = false) {
+    this.sessions.set(session, includePrivate || this.trustsPrivatePages(session))
     this.notify()
   }
 
