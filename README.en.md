@@ -18,6 +18,12 @@ In the third-party plugin installer, enter `@jialehao/dsh-built-in-browser@1.0.4
 
 To build locally, use Node.js 24 and run `npm ci`, `npm test` and `npm pack`. Install the resulting `jialehao-dsh-built-in-browser-1.0.4.tgz` as described above.
 
+If you use [Custom plugin indexes](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/plugin-market.md), paste the following address into **Plugins → Discover → Add index**. This project maintains the single-plugin index. Verify the npm package name and version before installing.
+
+```text
+https://raw.githubusercontent.com/JialeHao/dsh-built-in-browser/main/index.json
+```
+
 ## Try it
 
 Ask the agent to open `https://example.com` with `browser_open`, then list the visible text and control IDs with `browser_snapshot`. Keep one loaded browser page visible in the current session. After a click, key event or navigation, take a fresh snapshot. If a request stops, check the page before trying again.

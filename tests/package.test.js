@@ -65,6 +65,30 @@ test('package exposes its license, display metadata and icon', () => {
   }
 })
 
+test('Discover points at the released npm package and the storefront images exist', () => {
+  const index = JSON.parse(read('index.json'))
+  assert.equal(index.format, 1)
+  const [entry] = index.plugins
+  assert.equal(entry.name, manifest.name)
+  assert.equal(entry.homepage, manifest.homepage)
+  assert.equal(entry.icon, manifest.icon.replace(/^\.\//, ''))
+  // The working version may not have been published to npm yet.
+  assert.ok(entry.versions.length)
+  for (const release of entry.versions) {
+    assert.match(release.version, /^\d+\.\d+\.\d+$/)
+    const notes = read('releases/v' + release.version + '.md')
+    assert.ok(notes.includes(manifest.name + '@' + release.version))
+    assert.ok(notes.includes('Desktop ' + release.engines.dsh))
+    assert.deepEqual(release.source, { type: 'npm', registry: manifest.publishConfig.registry })
+  }
+  const screenshots = JSON.parse(read('screenshots.json'))
+  assert.ok(screenshots.length >= 1 && screenshots.length <= 8)
+  for (const path of screenshots) {
+    assert.match(path, /^media\/[\w-]+\.png$/)
+    assert.equal(readFileSync(new URL('../' + path, import.meta.url)).toString('ascii', 1, 4), 'PNG')
+  }
+})
+
 test('both guides link to the packaged reference for all thirteen tools', () => {
   for (const guide of ['README.md', 'README.en.md']) assert.ok(read(guide).includes('(docs/behavior.md#工具)'))
   assert.ok(manifest.files.includes('docs'))

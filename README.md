@@ -18,6 +18,12 @@
    - 从 [GitHub Release v1.0.4](https://github.com/JialeHao/dsh-built-in-browser/releases/tag/v1.0.4) 的 Assets 下载 `dsh-built-in-browser-1.0.4.tgz`，或解压 `dsh-built-in-browser-1.0.4.zip` 并选择 `package` 目录。
    - 从 [npm](https://www.npmjs.com/package/@jialehao/dsh-built-in-browser/v/1.0.4) 安装时，在「包名或地址」中输入 `@jialehao/dsh-built-in-browser@1.0.4`。
 
+如果已启用 DSH 的[自定义插件索引](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/plugin-market.zh.md)，也可以在「插件 → 发现 → 添加索引源」粘贴以下地址。这是本项目维护的单插件索引。安装前请核对 npm 包名和版本。
+
+```text
+https://raw.githubusercontent.com/JialeHao/dsh-built-in-browser/main/index.json
+```
+
 ## 第一次使用
 
 新建会话，保持 DSH 在前台，试着发送下面这句话。
