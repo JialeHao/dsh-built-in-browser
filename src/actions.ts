@@ -84,34 +84,67 @@ function page(request?: { key: string; action: ElementAction }) {
   const challenge = [...document.querySelectorAll(credentials)].some(visible) ||
     [...document.querySelectorAll(widgets)].some(el => visible(el) && !el.closest('.grecaptcha-badge,[data-size="invisible"]'))
   if (challenge) return { blocked: true }
-  const selector = 'a[href],button,input,select,textarea,[role="button"]'
-  const controls = [...document.querySelectorAll<HTMLElement>(selector)].filter(element => {
-    if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ||
-        element.closest('[inert],[hidden],[aria-disabled=true]') || element.matches(':disabled')) return false
+  const roles = ['button', 'tab', 'option', 'menuitem', 'link', 'checkbox', 'radio']
+  const selector = ['a[href]', 'button', 'input', 'select', 'textarea', 'summary', 'label[for]',
+    '[contenteditable=""]', '[contenteditable="true"]', '[contenteditable="plaintext-only"]',
+    ...roles.map(role => '[role="' + role + '"]')].join(',')
+  const eligible = (element: HTMLElement) => {
+    if (!(element instanceof HTMLElement) || !visible(element) ||
+        element.closest('[aria-disabled=true],[aria-hidden=true]') || element.matches(':disabled,iframe,object,embed')) return false
+    // A label (or a control nested inside it) may activate a hidden file input.
+    const label = element.closest('label')
+    if (label && label.control !== element) {
+      const control = label.control
+      if (!control || !control.matches('input[type=checkbox],input[type=radio]') ||
+          control.matches(':disabled') || control.closest('[inert],[aria-disabled=true]')) return false
+    }
     if (element instanceof HTMLInputElement && !['text','search','button','submit','checkbox','radio'].includes(element.type)) return false
-    if (element instanceof HTMLAnchorElement && !/^https?:$/.test(element.protocol)) return false
+    const link = element.closest('a[href]')
+    if (link && (!(link instanceof HTMLAnchorElement) || !/^https?:$/.test(link.protocol) || link.username || link.password)) return false
     if (element instanceof HTMLSelectElement && element.multiple) return false
-    return !element.matches('[autocomplete*="password"],[autocomplete="one-time-code"],[autocomplete^="cc-"]')
-  }).slice(0, 100)
+    return !element.matches('[autocomplete*="password" i],[autocomplete~="one-time-code" i],[autocomplete*="cc-" i]')
+  }
+  const main = document.querySelector<HTMLElement>('main,[role=main]')
+  const controls: HTMLElement[] = []
+  for (const root of main ? [main, document] : [document]) {
+    if (controls.length >= 100) break
+    for (const element of root.querySelectorAll<HTMLElement>(selector)) {
+      if (root === document && main?.contains(element) && main !== element) continue
+      if (eligible(element)) controls.push(element)
+      if (controls.length >= 100) break
+    }
+  }
   const slot = Symbol.for('dsh-built-in-browser.snapshot')
   const scope = window as Window & { [slot]?: { nodes: HTMLElement[]; signature: string; id: string } }
   // Keep the latest bounded set of DOM wrappers alive across guest GC.
   // A WeakRef can disappear even while the underlying node remains attached.
   const previous = scope[slot]
   const id = request ? previous?.id : crypto.getRandomValues(new Uint32Array(4)).join('-')
-  const items = controls.map((element, index) => {
+  const describe = (element: HTMLElement, index: number) => {
+    const role = element.getAttribute('role') || ''
+    const link = element.closest<HTMLAnchorElement>('a[href]')
+    const associated = element.closest('label')?.control
     const label = element.getAttribute('aria-label') || element.getAttribute('placeholder') ||
-      element.innerText || (element.matches('input[type=submit],input[type=button]') ? element.getAttribute('value') : '') || element.id
+      (element.hasAttribute('contenteditable') ? '' : element.innerText) ||
+      (element.matches('input[type=submit],input[type=button]') ? element.getAttribute('value') : '') ||
+      (element instanceof HTMLInputElement ? element.labels?.[0]?.innerText : '') || element.id
+    const checked = element instanceof HTMLInputElement && ['checkbox', 'radio'].includes(element.type)
+      ? String(element.checked) : element.getAttribute('aria-checked') ?? element.getAttribute('aria-selected')
     const state = element instanceof HTMLSelectElement
-      ? ' 选项 ' + [...element.options].slice(0, 30).map(o => (o.selected ? '✓' : '') + (o.matches(':disabled') ? '禁用 ' : '') + o.label).join(' / ')
-      : element.matches('input[type=checkbox],input[type=radio]') ? ((element as HTMLInputElement).checked ? ' 已选' : ' 未选') : ''
+      ? ' 选项 ' + Array.from({ length: Math.min(element.options.length, 30) }, (_, i) => {
+        const o = element.options[i]
+        return (o.selected ? '✓' : '') + (o.matches(':disabled') ? '禁用 ' : '') + o.label
+      }).join(' / ')
+      : checked === 'true' ? ' 已选' : checked === 'false' ? ' 未选' : ''
     // Include bounded context beyond the display limits so the client can mask
     // credentials spanning a cutoff. No raw guest text goes directly to RPC.
     const name = ((element instanceof HTMLSelectElement ? element.getAttribute('aria-label') || element.id : label || '') + state).replace(/\s+/g, ' ').slice(0, 500 + 512)
     const key = JSON.stringify([id, performance.timeOrigin, location.href, index, element.tagName,
-      element.id, element.getAttribute('type'), element.getAttribute('href'), name])
-    return { key, label: element.tagName.toLowerCase() + ' ' + name }
-  })
+      element.id, element.getAttribute('type'), role, link?.href, associated?.id, checked, name])
+    const kind = roles.includes(role) ? role : element.tagName.toLowerCase()
+    return { key, label: kind + ' ' + name, destination: link?.origin }
+  }
+  const items = controls.map(describe)
   const text = document.body?.innerText.slice(0, 8000 + 512) ?? ''
   // Compare visible text without keeping a second copy of the page between calls.
   let hash = 0
@@ -119,12 +152,11 @@ function page(request?: { key: string; action: ElementAction }) {
   const signature = JSON.stringify([hash, items])
   if (!request) {
     scope[slot] = { nodes: controls, signature, id: id! }
-    const main = document.querySelector<HTMLElement>('main,[role=main]')
     const content = main?.innerText?.trim()
     const busy = main?.matches('[aria-busy=true]') ||
       /^(loading|加载中|正在加载)[.… ]*$/i.test(content || text.trim()) ||
       (!text.trim() && !items.length)
-    return { items: items.map((item, index) => ({ label: item.label, key: id + ':' + index })),
+    return { items: items.map(({ label, destination }, index) => ({ label, destination, key: id + ':' + index })),
       text: (content || text).slice(0, 8000 + 512), busy }
   }
   if (!previous || previous.signature !== signature ||
@@ -151,7 +183,17 @@ function page(request?: { key: string; action: ElementAction }) {
   }
   if (request.action.kind === 'click') {
     delete scope[slot]
-    element.click()
+    const rect = element.getBoundingClientRect()
+    const mouse = { bubbles: true, cancelable: true, composed: true, view: window, button: 0,
+      clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2, detail: 1 }
+    const pointer = { ...mouse, pointerId: 1, pointerType: 'mouse', isPrimary: true }
+    // Some menus open on pointerdown. Never activate a replacement or a changed target.
+    const unchanged = () => element.isConnected && eligible(element) && describe(element, index).key === items[index].key
+    const compat = element.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }))
+    if (compat && unchanged()) element.dispatchEvent(new MouseEvent('mousedown', { ...mouse, buttons: 1 }))
+    if (unchanged()) element.dispatchEvent(new PointerEvent('pointerup', pointer))
+    if (compat && unchanged()) element.dispatchEvent(new MouseEvent('mouseup', mouse))
+    if (unchanged()) element.dispatchEvent(new PointerEvent('click', pointer))
     return true
   }
   if (!(element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement &&
@@ -174,7 +216,7 @@ function page(request?: { key: string; action: ElementAction }) {
 }
 
 type Guest = ReturnType<typeof locate>['view']
-type Item = { key: string; label: string }
+type Item = { key: string; label: string; destination?: string }
 export function invalidate(view: Guest) {
   references.delete(view)
 }
@@ -197,7 +239,9 @@ export async function inspect(view: Guest, scope = '', lifetime?: AbortSignal) {
     const line = '[' + ref + '] ' + label + '\n'
     if (listing.length + line.length > 4500) break
     listing += line
-    items.set(ref, { key: item.key, label })
+    const destination = typeof item.destination === 'string' && isPrivateHost(item.destination)
+      ? new URL(item.destination).origin : undefined
+    items.set(ref, { key: item.key, label, destination })
   }
   return {
     busy: data.busy,
@@ -306,10 +350,12 @@ export function prepare(view: Guest, action: Action, scope = '', signal = new Ab
   const items = references.get(view)
   const item = items?.scope === scope && items.items.get(valid.ref)
   if (!item) throw new Error('快照已失效')
+  const destination = valid.kind === 'click' ? item.destination : undefined
   return {
+    destination,
     prompt: (valid.kind === 'select' ? '选择 ' + JSON.stringify(valid.option) + ' 于 ' :
       valid.kind === 'hover' ? '悬停 ' : valid.kind === 'click' ? '点击 ' : valid.kind === 'press' ? '按下 ' + valid.key + ' 于 ' : '填写 ' + JSON.stringify(valid.text) + ' 到 ') +
-      valid.ref + ' ' + item.label + '\n' + new URL(view.getURL()).origin,
+      valid.ref + ' ' + item.label + '\n' + origin + (destination ? '\n链接目标 ' + destination : ''),
     run: async () => {
       signal.throwIfAborted()
       if (references.get(view) !== items || (valid.kind === 'type' && items.filled.has(valid.ref))) throw new Error('快照已失效')

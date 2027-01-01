@@ -354,6 +354,81 @@ test('100 controls maximum and previous workspace cannot reuse a reference', asy
   for (const scope of ['C:\\work\\B', '/Users/test/A']) assert.throws(() => prepare(view, action, scope))
 })
 
+test('main controls precede navigation and support ARIA states, summaries and safe labels', async t => {
+  const view = page(t)
+  const { body } = view.document
+  body.innerHTML = '<nav>' + '<a href="/news">News</a>'.repeat(120) + '</nav>' +
+    '<main><span role="tab" aria-selected="true">First</span><div role="option">Second</div>' +
+    '<div role="menuitem">Menu</div><div role="link">More</div>' +
+    '<div role="checkbox" aria-checked="false">Notify</div><span role="radio">Color</span>' +
+    '<details><summary>Details</summary></details><div contenteditable="true" aria-label="Editor"></div>' +
+    '<label for="cb">Switch</label><input id="cb" type="checkbox">' +
+    '<input id="upload" type="file"><label for="upload"><span role="button">File</span></label>' +
+    '<a href="javascript:void(0)"><span role="button">Unsupported</span></a>' +
+    '<div role="tab" aria-disabled="true">Disabled</div></main>'
+  const snap = await inspect(view)
+  const controls = snap.text.split('\n').filter(line => /^\[e\d+\]/.test(line))
+  assert.equal(controls.length, 100)
+  assert.match(controls[0], /tab First 已选/)
+  for (const label of ['option Second', 'menuitem Menu', 'link More', 'checkbox Notify 未选', 'radio Color',
+    'summary Details', 'div Editor', 'label Switch', 'input Switch 未选']) {
+    assert.equal(controls.filter(line => line.endsWith(label)).length, 1, label)
+  }
+  assert.doesNotMatch(controls.join('\n'), /File|Unsupported|Disabled/)
+  snap.accept()
+  await prepare(view, { kind: 'click', ref: reference(snap, 'label') }).run()
+  assert.equal(body.querySelector('#cb').checked, true)
+})
+
+test('a centered primary pointer sequence activates once, including a checkbox', async t => {
+  const view = page(t)
+  const { body } = view.document
+  body.innerHTML = '<input type="checkbox">'
+  const box = body.firstChild
+  box.getBoundingClientRect = () => ({ left: 10, top: 20, width: 30, height: 40 })
+  const events = []
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'change']) {
+    body.addEventListener(type, e => events.push(e))
+  }
+  const snap = await inspect(view)
+  snap.accept()
+  await prepare(view, { kind: 'click', ref: reference(snap, 'input') }).run()
+  assert.deepEqual(events.map(e => e.type), ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'change'])
+  assert.deepEqual(events.slice(0, 5).map(e => e.buttons), [1, 1, 0, 0, 0])
+  assert.equal(events[0].pointerType, 'mouse')
+  assert.equal(events[0].isPrimary, true)
+  assert.ok(events.slice(0, 5).every(e => e.clientX === 25 && e.clientY === 40 && e.cancelable))
+  assert.equal(box.checked, true)
+})
+
+test('a changed, disabled or detached control receives no click after pointerdown', async t => {
+  for (const change of [el => el.replaceWith(el.cloneNode(true)), el => { el.disabled = true }, el => { el.textContent = 'Delete' }]) {
+    const view = page(t)
+    const button = view.document.querySelector('#submit')
+    let clicks = 0
+    button.addEventListener('pointerdown', () => change(button))
+    button.addEventListener('click', () => clicks++)
+    const snap = await inspect(view)
+    snap.accept()
+    const op = prepare(view, { kind: 'click', ref: reference(snap, 'button') })
+    await op.run()
+    assert.equal(clicks, 0)
+    await assert.rejects(op.run(), /失效/)
+  }
+})
+
+test('direct local links prompt with their origin and changing a base URL invalidates the target', async t => {
+  const view = page(t)
+  view.document.body.innerHTML = '<base href="http://localhost:3000/"><a href="path?q=example">View</a>'
+  const snap = await inspect(view)
+  snap.accept()
+  const op = prepare(view, { kind: 'click', ref: reference(snap, 'a') })
+  assert.equal(op.destination, 'http://localhost:3000')
+  assert.ok(!op.prompt.includes('path?q'))
+  view.document.querySelector('base').href = 'http://127.0.0.1/'
+  await assert.rejects(op.run(), /变化/)
+})
+
 test('destroy and disable release all observers, including after re-enable', async t => {
   const view = page(t)
   const target = new EventTarget()

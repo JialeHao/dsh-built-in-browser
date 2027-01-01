@@ -278,21 +278,57 @@ function page(request) {
   const widgets = '.g-recaptcha,.h-captcha,.cf-turnstile,iframe[src*="captcha" i],iframe[src*="challenges.cloudflare.com" i]';
   const challenge = [...document.querySelectorAll(credentials)].some(visible) || [...document.querySelectorAll(widgets)].some((el) => visible(el) && !el.closest('.grecaptcha-badge,[data-size="invisible"]'));
   if (challenge) return { blocked: true };
-  const selector2 = 'a[href],button,input,select,textarea,[role="button"]';
-  const controls = [...document.querySelectorAll(selector2)].filter((element2) => {
-    if (!element2.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || element2.closest("[inert],[hidden],[aria-disabled=true]") || element2.matches(":disabled")) return false;
+  const roles = ["button", "tab", "option", "menuitem", "link", "checkbox", "radio"];
+  const selector2 = [
+    "a[href]",
+    "button",
+    "input",
+    "select",
+    "textarea",
+    "summary",
+    "label[for]",
+    '[contenteditable=""]',
+    '[contenteditable="true"]',
+    '[contenteditable="plaintext-only"]',
+    ...roles.map((role) => '[role="' + role + '"]')
+  ].join(",");
+  const eligible = (element2) => {
+    if (!(element2 instanceof HTMLElement) || !visible(element2) || element2.closest("[aria-disabled=true],[aria-hidden=true]") || element2.matches(":disabled,iframe,object,embed")) return false;
+    const label = element2.closest("label");
+    if (label && label.control !== element2) {
+      const control = label.control;
+      if (!control || !control.matches("input[type=checkbox],input[type=radio]") || control.matches(":disabled") || control.closest("[inert],[aria-disabled=true]")) return false;
+    }
     if (element2 instanceof HTMLInputElement && !["text", "search", "button", "submit", "checkbox", "radio"].includes(element2.type)) return false;
-    if (element2 instanceof HTMLAnchorElement && !/^https?:$/.test(element2.protocol)) return false;
+    const link = element2.closest("a[href]");
+    if (link && (!(link instanceof HTMLAnchorElement) || !/^https?:$/.test(link.protocol) || link.username || link.password)) return false;
     if (element2 instanceof HTMLSelectElement && element2.multiple) return false;
-    return !element2.matches('[autocomplete*="password"],[autocomplete="one-time-code"],[autocomplete^="cc-"]');
-  }).slice(0, 100);
+    return !element2.matches('[autocomplete*="password" i],[autocomplete~="one-time-code" i],[autocomplete*="cc-" i]');
+  };
+  const main = document.querySelector("main,[role=main]");
+  const controls = [];
+  for (const root of main ? [main, document] : [document]) {
+    if (controls.length >= 100) break;
+    for (const element2 of root.querySelectorAll(selector2)) {
+      if (root === document && main?.contains(element2) && main !== element2) continue;
+      if (eligible(element2)) controls.push(element2);
+      if (controls.length >= 100) break;
+    }
+  }
   const slot = /* @__PURE__ */ Symbol.for("dsh-built-in-browser.snapshot");
   const scope = window;
   const previous = scope[slot];
   const id = request ? previous?.id : crypto.getRandomValues(new Uint32Array(4)).join("-");
-  const items = controls.map((element2, index2) => {
-    const label = element2.getAttribute("aria-label") || element2.getAttribute("placeholder") || element2.innerText || (element2.matches("input[type=submit],input[type=button]") ? element2.getAttribute("value") : "") || element2.id;
-    const state = element2 instanceof HTMLSelectElement ? " \u9009\u9879 " + [...element2.options].slice(0, 30).map((o) => (o.selected ? "\u2713" : "") + (o.matches(":disabled") ? "\u7981\u7528 " : "") + o.label).join(" / ") : element2.matches("input[type=checkbox],input[type=radio]") ? element2.checked ? " \u5DF2\u9009" : " \u672A\u9009" : "";
+  const describe = (element2, index2) => {
+    const role = element2.getAttribute("role") || "";
+    const link = element2.closest("a[href]");
+    const associated = element2.closest("label")?.control;
+    const label = element2.getAttribute("aria-label") || element2.getAttribute("placeholder") || (element2.hasAttribute("contenteditable") ? "" : element2.innerText) || (element2.matches("input[type=submit],input[type=button]") ? element2.getAttribute("value") : "") || (element2 instanceof HTMLInputElement ? element2.labels?.[0]?.innerText : "") || element2.id;
+    const checked = element2 instanceof HTMLInputElement && ["checkbox", "radio"].includes(element2.type) ? String(element2.checked) : element2.getAttribute("aria-checked") ?? element2.getAttribute("aria-selected");
+    const state = element2 instanceof HTMLSelectElement ? " \u9009\u9879 " + Array.from({ length: Math.min(element2.options.length, 30) }, (_, i) => {
+      const o = element2.options[i];
+      return (o.selected ? "\u2713" : "") + (o.matches(":disabled") ? "\u7981\u7528 " : "") + o.label;
+    }).join(" / ") : checked === "true" ? " \u5DF2\u9009" : checked === "false" ? " \u672A\u9009" : "";
     const name = ((element2 instanceof HTMLSelectElement ? element2.getAttribute("aria-label") || element2.id : label || "") + state).replace(/\s+/g, " ").slice(0, 500 + 512);
     const key = JSON.stringify([
       id,
@@ -302,22 +338,26 @@ function page(request) {
       element2.tagName,
       element2.id,
       element2.getAttribute("type"),
-      element2.getAttribute("href"),
+      role,
+      link?.href,
+      associated?.id,
+      checked,
       name
     ]);
-    return { key, label: element2.tagName.toLowerCase() + " " + name };
-  });
+    const kind = roles.includes(role) ? role : element2.tagName.toLowerCase();
+    return { key, label: kind + " " + name, destination: link?.origin };
+  };
+  const items = controls.map(describe);
   const text = document.body?.innerText.slice(0, 8e3 + 512) ?? "";
   let hash = 0;
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash, 31) + text.charCodeAt(i) | 0;
   const signature = JSON.stringify([hash, items]);
   if (!request) {
     scope[slot] = { nodes: controls, signature, id };
-    const main = document.querySelector("main,[role=main]");
     const content = main?.innerText?.trim();
     const busy = main?.matches("[aria-busy=true]") || /^(loading|加载中|正在加载)[.… ]*$/i.test(content || text.trim()) || !text.trim() && !items.length;
     return {
-      items: items.map((item, index2) => ({ label: item.label, key: id + ":" + index2 })),
+      items: items.map(({ label, destination }, index2) => ({ label, destination, key: id + ":" + index2 })),
       text: (content || text).slice(0, 8e3 + 512),
       busy
     };
@@ -345,7 +385,24 @@ function page(request) {
   }
   if (request.action.kind === "click") {
     delete scope[slot];
-    element.click();
+    const rect = element.getBoundingClientRect();
+    const mouse = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: window,
+      button: 0,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+      detail: 1
+    };
+    const pointer = { ...mouse, pointerId: 1, pointerType: "mouse", isPrimary: true };
+    const unchanged = () => element.isConnected && eligible(element) && describe(element, index).key === items[index].key;
+    const compat = element.dispatchEvent(new PointerEvent("pointerdown", { ...pointer, buttons: 1 }));
+    if (compat && unchanged()) element.dispatchEvent(new MouseEvent("mousedown", { ...mouse, buttons: 1 }));
+    if (unchanged()) element.dispatchEvent(new PointerEvent("pointerup", pointer));
+    if (compat && unchanged()) element.dispatchEvent(new MouseEvent("mouseup", mouse));
+    if (unchanged()) element.dispatchEvent(new PointerEvent("click", pointer));
     return true;
   }
   if (!(element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement && ["text", "search"].includes(element.type)) || element.readOnly) return false;
@@ -385,7 +442,8 @@ async function inspect(view, scope = "", lifetime) {
     const line = "[" + ref + "] " + label + "\n";
     if (listing.length + line.length > 4500) break;
     listing += line;
-    items.set(ref, { key: item.key, label });
+    const destination = typeof item.destination === "string" && isPrivateHost(item.destination) ? new URL(item.destination).origin : void 0;
+    items.set(ref, { key: item.key, label, destination });
   }
   return {
     busy: data.busy,
@@ -502,8 +560,10 @@ function prepare(view, action, scope = "", signal = new AbortController().signal
   const items = references.get(view);
   const item = items?.scope === scope && items.items.get(valid.ref);
   if (!item) throw new Error("\u5FEB\u7167\u5DF2\u5931\u6548");
+  const destination = valid.kind === "click" ? item.destination : void 0;
   return {
-    prompt: (valid.kind === "select" ? "\u9009\u62E9 " + JSON.stringify(valid.option) + " \u4E8E " : valid.kind === "hover" ? "\u60AC\u505C " : valid.kind === "click" ? "\u70B9\u51FB " : valid.kind === "press" ? "\u6309\u4E0B " + valid.key + " \u4E8E " : "\u586B\u5199 " + JSON.stringify(valid.text) + " \u5230 ") + valid.ref + " " + item.label + "\n" + new URL(view.getURL()).origin,
+    destination,
+    prompt: (valid.kind === "select" ? "\u9009\u62E9 " + JSON.stringify(valid.option) + " \u4E8E " : valid.kind === "hover" ? "\u60AC\u505C " : valid.kind === "click" ? "\u70B9\u51FB " : valid.kind === "press" ? "\u6309\u4E0B " + valid.key + " \u4E8E " : "\u586B\u5199 " + JSON.stringify(valid.text) + " \u5230 ") + valid.ref + " " + item.label + "\n" + origin + (destination ? "\n\u94FE\u63A5\u76EE\u6807 " + destination : ""),
     run: async () => {
       signal.throwIfAborted();
       if (references.get(view) !== items || valid.kind === "type" && items.filled.has(valid.ref)) throw new Error("\u5FEB\u7167\u5DF2\u5931\u6548");
@@ -721,7 +781,8 @@ function apply(ctx) {
         view.addEventListener("destroyed", cancel, { signal });
         if (action) {
           const operation = prepare(view, action, scope, signal);
-          const approved2 = await confirm(operation.prompt, true, resume, isPrivateHost(action.kind === "open" ? action.url : url));
+          const gate = isPrivateHost(action.kind === "open" ? action.url : url) || !!operation.destination;
+          const approved2 = await confirm(operation.prompt, true, resume, gate);
           if (approved2 === null || !await call("active", { session, id })) return;
           if (!stillCurrent()) return;
           if (["open", "back", "forward", "reload"].includes(action.kind)) targetVisible = () => true;

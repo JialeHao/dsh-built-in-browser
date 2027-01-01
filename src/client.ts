@@ -227,7 +227,8 @@ export function apply(ctx: Context) {
         if (action) {
           const operation = prepare(view, action, scope, signal)
           // Navigation is judged by where it goes; everything else by the page it acts on.
-          const approved = await confirm(operation.prompt, true, resume, isPrivateHost(action.kind === 'open' ? action.url : url))
+          const gate = isPrivateHost(action.kind === 'open' ? action.url : url) || !!operation.destination
+          const approved = await confirm(operation.prompt, true, resume, gate)
           if (approved === null || !await call('active', { session, id })) return
           if (!stillCurrent()) return
           if (['open', 'back', 'forward', 'reload'].includes(action.kind)) targetVisible = () => true

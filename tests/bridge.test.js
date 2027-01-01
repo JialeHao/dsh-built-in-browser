@@ -353,3 +353,48 @@ test('sensitive content and manual takeover require fresh one-time consent even 
   press('发送预览内容')
   assert.equal(await third, 'resumed')
 })
+
+for (const manual of [true, false]) {
+  test('bundled open, snapshot, type, click and read with manual=' + manual, async t => {
+    const url = 'https://example.org/'
+    const { guest, window, tabs, opened, run, shown, open, press } = await clientFixture(t, url)
+    if (manual) window.localStorage.setItem('dsh-built-in-browser.auto.enabled', 'false')
+    const page = new JSDOM('<main><input type="search" placeholder="Query"><button>Search</button></main>', {
+      url, runScripts: 'outside-only',
+    }).window
+    t.after(() => page.close())
+    page.HTMLElement.prototype.checkVisibility = () => true
+    Object.defineProperty(page.HTMLElement.prototype, 'innerText', { get() { return this.textContent } })
+    const main = page.document.querySelector('main')
+    let clicks = 0
+    main.querySelector('button').onclick = () => {
+      clicks++
+      main.append('Result ' + main.querySelector('input').value)
+    }
+    guest.executeJavaScript = async script => page.eval(script)
+    const execute = async (name = 'browser_snapshot', args = {}) => {
+      const request = run(name, args)
+      if (manual) {
+        await waitFor(open)
+        press(name === 'browser_snapshot' ? '发送预览内容' : '执行一次')
+      }
+      return request
+    }
+    const tab = tabs.pop()
+    const parent = guest.parentElement
+    guest.remove()
+    await execute('browser_open', { url })
+    assert.deepEqual(opened, [['browser', url]])
+    tabs.push(tab)
+    parent.append(guest)
+    const first = await execute()
+    const input = first.match(/\[(e\d+)\] input/)[1]
+    const button = first.match(/\[(e\d+)\] button/)[1]
+    await execute('browser_type', { ref: input, text: 'DeepSeek' })
+    await execute('browser_click', { ref: button })
+    assert.match(await execute(), /Result DeepSeek/)
+    await assert.rejects(run('browser_click', { ref: button }), /重新读取/)
+    assert.equal(clicks, 1)
+    assert.equal(shown.length, manual ? 5 : 0)
+  })
+}
