@@ -450,3 +450,22 @@ test('destroy and disable release all observers, including after re-enable', asy
       assert.equal(getEventListeners(target, event).length, 0)
   }
 })
+
+test('plain control labels skip innerText and nested labels never use hidden or script text', async t => {
+  const view = page(t)
+  const { body } = view.document
+  body.innerHTML = '<button>Visible<span hidden>Private</span><script>hiddenData()</script></button>' +
+    '<button>Plain</button>'.repeat(99)
+  let reads = 0
+  for (const element of [body, ...body.children]) {
+    Object.defineProperty(element, 'innerText', { get() {
+      reads++
+      return element === body ? 'Body' : element === body.firstElementChild ? 'Visible' : 'Plain'
+    } })
+  }
+  const { text } = await inspect(view)
+  assert.equal((text.match(/\] button /g) ?? []).length, 100)
+  assert.match(text, /button Visible/)
+  assert.doesNotMatch(text, /Private|hiddenData/)
+  assert.equal(reads, 2)
+})

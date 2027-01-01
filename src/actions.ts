@@ -88,6 +88,12 @@ function page(english: boolean, request?: { key: string; action: ElementAction }
     el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
   // biome-ignore lint/performance/useDomNodeTextContent: textContent would expose hidden descendants and script text.
   const renderedText = (el?: HTMLElement | null) => el && visible(el) ? el.innerText : ''
+  // Only use the direct text of an already-visible, plain leaf. Nested controls
+  // can contain hidden descendants, scripts and styles that must stay out.
+  const controlText = (el: HTMLElement) => {
+    if (el.matches('input,textarea,select,[contenteditable]')) return ''
+    return !el.childElementCount && el.matches('a,button,summary,label') ? el.textContent : renderedText(el)
+  }
   const credentials = 'input[type=password],input[autocomplete~="one-time-code" i],input[name*="captcha" i]'
   const widgets = '.g-recaptcha,.h-captcha,.cf-turnstile,iframe[src*="captcha" i],iframe[src*="challenges.cloudflare.com" i]'
   const challenge = [...document.querySelectorAll(credentials)].some(visible) ||
@@ -134,7 +140,7 @@ function page(english: boolean, request?: { key: string; action: ElementAction }
     const link = element.closest<HTMLAnchorElement>('a[href]')
     const associated = element.closest('label')?.control
     const label = element.getAttribute('aria-label') || element.getAttribute('placeholder') ||
-      (element.hasAttribute('contenteditable') ? '' : renderedText(element)) ||
+      controlText(element) ||
       (element.matches('input[type=submit],input[type=button]') ? element.getAttribute('value') : '') ||
       (element instanceof HTMLInputElement ? renderedText(element.labels?.[0]) : '') || element.id
     const checked = element instanceof HTMLInputElement && ['checkbox', 'radio'].includes(element.type)

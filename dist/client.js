@@ -284,6 +284,10 @@ function isPrivateHost(url) {
 function page(english, request) {
   const visible = (el) => !el.closest("[hidden],[inert]") && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
   const renderedText = (el) => el && visible(el) ? el.innerText : "";
+  const controlText = (el) => {
+    if (el.matches("input,textarea,select,[contenteditable]")) return "";
+    return !el.childElementCount && el.matches("a,button,summary,label") ? el.textContent : renderedText(el);
+  };
   const credentials = 'input[type=password],input[autocomplete~="one-time-code" i],input[name*="captcha" i]';
   const widgets = '.g-recaptcha,.h-captcha,.cf-turnstile,iframe[src*="captcha" i],iframe[src*="challenges.cloudflare.com" i]';
   const challenge = [...document.querySelectorAll(credentials)].some(visible) || [...document.querySelectorAll(widgets)].some((el) => visible(el) && !el.closest('.grecaptcha-badge,[data-size="invisible"]'));
@@ -333,7 +337,7 @@ function page(english, request) {
     const role = element2.getAttribute("role") || "";
     const link = element2.closest("a[href]");
     const associated = element2.closest("label")?.control;
-    const label = element2.getAttribute("aria-label") || element2.getAttribute("placeholder") || (element2.hasAttribute("contenteditable") ? "" : renderedText(element2)) || (element2.matches("input[type=submit],input[type=button]") ? element2.getAttribute("value") : "") || (element2 instanceof HTMLInputElement ? renderedText(element2.labels?.[0]) : "") || element2.id;
+    const label = element2.getAttribute("aria-label") || element2.getAttribute("placeholder") || controlText(element2) || (element2.matches("input[type=submit],input[type=button]") ? element2.getAttribute("value") : "") || (element2 instanceof HTMLInputElement ? renderedText(element2.labels?.[0]) : "") || element2.id;
     const checked = element2 instanceof HTMLInputElement && ["checkbox", "radio"].includes(element2.type) ? String(element2.checked) : element2.getAttribute("aria-checked") ?? element2.getAttribute("aria-selected");
     const state = element2 instanceof HTMLSelectElement ? (english ? " Options " : " \u9009\u9879 ") + Array.from({ length: Math.min(element2.options.length, 30) }, (_, i) => {
       const o = element2.options[i];
@@ -746,7 +750,7 @@ function workspaceKey(list, session) {
   const snapshot2 = list.getSnapshot();
   if (snapshot2.phase !== "ready") return;
   const owners = snapshot2.items.filter((item) => item.sessionIds.includes(session));
-  if (owners.length > 1) return;
+  if (owners.length > 1) return null;
   return owners.length ? "cwd:" + owners[0].path : "session:" + session;
 }
 function currentSession(sidebar) {
@@ -878,19 +882,25 @@ function apply(ctx) {
       document.addEventListener(event, takeover, { capture: true, signal: lifetime });
     }
     async function call(method, payload) {
-      const result = await connection.rpc.call(
-        "/dsh-built-in-browser-v1",
-        method,
-        { ...payload, locale: language() },
-        AbortSignal.any([lifetime, AbortSignal.timeout(5e3)])
-      );
-      if (!result.ok) throw new Error(result.error.message);
-      return result.value;
+      lifetime.throwIfAborted();
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      const timeout = setTimeout(abort, 5e3);
+      lifetime.addEventListener("abort", abort, { once: true });
+      try {
+        const result = await connection.rpc.call("/dsh-built-in-browser-v1", method, { ...payload, locale: language() }, controller.signal);
+        if (!result.ok) throw new Error(result.error.message);
+        return result.value;
+      } finally {
+        clearTimeout(timeout);
+        lifetime.removeEventListener("abort", abort);
+      }
     }
     async function execute(session, key, id, action) {
       const controller = new AbortController();
-      const deadline = AbortSignal.timeout(29e3);
-      const signal = AbortSignal.any([controller.signal, lifetime, deadline]);
+      const expired2 = new DOMException("Request timed out", "TimeoutError");
+      const deadline = setTimeout(() => controller.abort(expired2), 29e3);
+      const signal = AbortSignal.any([controller.signal, lifetime]);
       const sessionKey = JSON.stringify([key, session]);
       const request = {
         session,
@@ -921,10 +931,11 @@ function apply(ctx) {
       let failed = false;
       try {
         if (!request.visible()) return;
-        const unsubscribe = list.subscribe(() => {
+        const unsubscribe2 = list.subscribe(() => {
           if (workspaceKey(list, session) !== key) request.cancel();
         });
-        signal.addEventListener("abort", unsubscribe, { once: true });
+        signal.addEventListener("abort", unsubscribe2, { once: true });
+        signal.addEventListener("abort", sidebar.mounted.subscribe(request.cancel), { once: true });
         window.addEventListener("blur", request.cancel, { signal });
         monitor(request);
         text = await dispatch(request, sidebar, action);
@@ -934,7 +945,8 @@ function apply(ctx) {
           text = failure(error, action);
         }
       } finally {
-        if (deadline.aborted && signal.reason === deadline.reason) {
+        clearTimeout(deadline);
+        if (signal.reason === expired2) {
           failed = true;
           text = ui("\u5185\u7F6E\u6D4F\u89C8\u5668\u8BF7\u6C42\u8D85\u65F6\uFF0C\u8BF7\u5148\u6838\u5BF9\u9875\u9762\u72B6\u6001\uFF0C\u52FF\u91CD\u590D\u63D0\u4EA4", "Request timed out. Check the page before trying again.");
         }
@@ -943,28 +955,59 @@ function apply(ctx) {
       }
     }
     let previousSession;
+    let generation = 0;
     async function poll() {
+      const start = generation;
       const session = currentSession(sidebar);
       if (connection.state.getSnapshot() !== "connected") return;
       if (previousSession && previousSession !== session) await call("leave", { session: previousSession });
       previousSession = session;
-      if (!session || currentSession(sidebar) !== session) return;
+      if (!session || start !== generation || currentSession(sidebar) !== session) return;
       const key = workspaceKey(list, session);
-      if (!key) return;
+      if (key === void 0) return;
+      if (key === null) {
+        await call("poll", { session, ambiguous: true });
+        return true;
+      }
       const response = await call("poll", { session });
       const job = typeof response === "string" ? { id: response } : response;
-      if (typeof job?.id === "string") await execute(session, key, job.id, job.action);
+      if (!job) return true;
+      if (typeof job.id !== "string") return;
+      if (start !== generation) {
+        await call("reply", { session, id: job.id, text: null });
+        return;
+      }
+      await execute(session, key, job.id, job.action);
     }
     let timer;
-    async function tick() {
-      try {
-        await poll();
-      } catch {
-      }
-      if (!lifetime.aborted) timer = setTimeout(tick, 1e3);
+    let idle = 0;
+    let running = false;
+    let queued = false;
+    function wake() {
+      generation++;
+      idle = 0;
+      clearTimeout(timer);
+      if (running) queued = true;
+      else timer = setTimeout(tick, 0);
     }
+    async function tick() {
+      running = true;
+      queued = false;
+      try {
+        idle = await poll() ? Math.min(idle + 1, 3) : 0;
+      } catch {
+        idle = 0;
+      }
+      running = false;
+      if (!lifetime.aborted) timer = setTimeout(tick, queued ? 0 : idle >= 3 ? 2e3 : 1e3);
+    }
+    const unsubscribe = sidebar.mounted.subscribe(wake);
+    window.addEventListener("focus", wake, { signal: lifetime });
+    window.addEventListener("blur", wake, { signal: lifetime });
+    document.addEventListener("visibilitychange", wake, { signal: lifetime });
     void tick();
     return () => {
+      unsubscribe();
       lifetimeController.abort();
       clearTimeout(timer);
     };

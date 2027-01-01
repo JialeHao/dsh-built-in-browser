@@ -120,8 +120,13 @@ test('packaged desktop client ' + name + ', manual=' + manual + ', timeout=' + t
   window.__ModuleLoader__ = { load({ factory }) { client = factory() } }
   window.eval(readFileSync('dist/client.js', 'utf8'))
   window.dshDesktop = { protocolVersion: 1, browser: {} }
-  const deadline = new window.AbortController()
-  if (timeout) window.AbortSignal.timeout = ms => ms === 29000 ? deadline.signal : new window.AbortController().signal
+  let expire
+  const schedule = window.setTimeout.bind(window)
+  if (timeout) window.setTimeout = (fn, ms, ...args) => {
+    if (ms !== 29000) return schedule(fn, ms, ...args)
+    expire = fn
+    return -1
+  }
   let captures = 0
   guest.capturePage = () => { captures++ }
   const pending = run(name, { ms: 10000 })
@@ -135,14 +140,14 @@ test('packaged desktop client ' + name + ', manual=' + manual + ', timeout=' + t
   }
   let stopClient
   client.apply({
-    get: name => name === 'connection' ? connection : { list, inject() {}, commandTarget: () => ({ sessionId: 's1' }) },
+    get: name => name === 'connection' ? connection : { list, mounted: list, inject() {}, commandTarget: () => ({ sessionId: 's1' }) },
     effect(init) { stopClient = init(); t.after(stopClient) },
   })
   await new Promise(resolve => setImmediate(resolve))
   if (name === 'browser_screenshot') {
     assert.match(window.document.querySelector('dialog[open] textarea').value, /仅在本地/)
     assert.equal(window.document.querySelectorAll('dialog button').length, 2)
-    if (timeout) deadline.abort()
+    if (timeout) expire()
     else window.document.querySelector('dialog button').click()
     await assert.rejects(pending, timeout ? /请求超时/ : /用户取消/)
     assert.equal(captures, 0)
@@ -201,7 +206,7 @@ const waitFor = async (condition) => {
 }
 
 /** Exercise the real bundle and host RPC with a simulated sidebar and guest. */
-async function clientFixture(t, url) {
+async function clientFixture(t, url, timers) {
   const { run, call, dispose } = setup()
   t.after(dispose)
   const { window } = new JSDOM(`
@@ -215,7 +220,8 @@ async function clientFixture(t, url) {
   window.document.hasFocus = () => true
   window.HTMLElement.prototype.checkVisibility = () => true
   const schedule = window.setTimeout.bind(window)
-  window.setTimeout = (fn, ms, ...args) => schedule(fn, ms === 1000 ? 10 : ms, ...args)
+  window.setTimeout = (fn, ms, ...args) => schedule(fn, ms === 1000 || ms === 2000 ? 10 : ms, ...args)
+  if (timers) Object.assign(window, timers)
   const shown = []
   window.HTMLDialogElement.prototype.showModal = function () {
     shown.push(this)
@@ -239,10 +245,17 @@ async function clientFixture(t, url) {
     rpc: { call: (path, method, payload) => { assert.equal(path, '/dsh-built-in-browser-v1'); return call(method, payload) } },
   }
   const workspaces = []
-  const list = { getSnapshot: () => ({ phase: 'ready', items: workspaces }), subscribe: () => () => {} }
+  const changes = new Set()
+  const list = { getSnapshot: () => ({ phase: 'ready', items: workspaces }), subscribe(fn) {
+    changes.add(fn)
+    return () => changes.delete(fn)
+  } }
   const tabs = [{ sessionId: 's1', kind: 'browser' }]
   const opened = []
+  const mounted = new Set()
   const sidebar = {
+    mounted: { subscribe(fn) { mounted.add(fn); return () => mounted.delete(fn) } },
+    switchTo(session) { sidebar.session = session; for (const fn of mounted) fn() },
     session: 's1',
     commandTarget: () => ({ sessionId: sidebar.session }),
     openTabs: { getSnapshot: () => tabs },
@@ -259,8 +272,80 @@ async function clientFixture(t, url) {
   const buttons = () => [...open().querySelectorAll('button')]
   // jsdom cannot mark a dispatched event trusted; call the handlers the way a click would.
   const press = label => buttons().find(button => button.textContent === label).onclick({ isTrusted: true })
-  return { window, guest, run, shown, open, buttons, press, tabs, opened, sidebar, workspaces, stopClient, dispose }
+  return { window, guest, run, shown, open, buttons, press, tabs, opened, sidebar, workspaces, stopClient, dispose, changes, connection, mounted }
 }
+
+test('duplicate workspace ownership prevents a claim and cancels an outstanding approval', async t => {
+  const { guest, run, open, workspaces, changes } = await clientFixture(t, 'http://localhost/')
+  workspaces.push({ path: '/first', sessionIds: ['s1'] }, { path: '/second', sessionIds: ['s1'] })
+  let executions = 0
+  guest.executeJavaScript = async () => { executions++ }
+  const scroll = () => run('browser_scroll', { pixels: 25 })
+  await assert.rejects(scroll(), /多个工作区/)
+  assert.equal(open(), null)
+  const other = workspaces.pop()
+  const pending = scroll()
+  await waitFor(open)
+  workspaces.push(other)
+  for (const notify of changes) notify()
+  workspaces.pop()
+  await assert.rejects(pending, /取消/)
+  assert.equal(open(), null)
+  assert.equal(executions, 0)
+  assert.equal(changes.size, 0)
+})
+
+test('a brief switch away cancels confirmation immediately even when the session is restored', async t => {
+  const { run, open, sidebar, mounted, stopClient } = await clientFixture(t, 'http://localhost/')
+  const pending = run()
+  await waitFor(open)
+  sidebar.switchTo('s2')
+  sidebar.switchTo('s1')
+  await assert.rejects(pending, /取消/)
+  assert.equal(open(), null)
+  assert.equal(mounted.size, 1)
+  stopClient()
+  assert.equal(mounted.size, 0)
+})
+
+test('idle polling backs off, wakes on focus, and clears each RPC deadline on completion or disposal', async t => {
+  const pending = new Map()
+  const timers = {
+    setTimeout(fn, ms) { pending.set(fn, ms); return fn },
+    clearTimeout(id) { pending.delete(id) },
+  }
+  const { window, connection, run, stopClient } = await clientFixture(t, 'https://example.org/', timers)
+  const advance = async ms => {
+    assert.deepEqual([...pending.values()], [ms])
+    const [fn] = pending.keys()
+    pending.delete(fn)
+    fn()
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  await advance(1000)
+  await advance(1000)
+  await advance(2000)
+  const request = run()
+  window.dispatchEvent(new window.Event('focus'))
+  await advance(0)
+  assert.equal(await request, 'private sample')
+  let signal
+  connection.rpc.call = (_path, _method, _payload, current) => new Promise((_, reject) => {
+    signal = current
+    signal.addEventListener('abort', () => reject(signal.reason))
+  })
+  await advance(1000)
+  window.dispatchEvent(new window.Event('focus'))
+  assert.deepEqual([...pending.values()], [5000])
+  await advance(5000)
+  assert.ok(signal.aborted)
+  await advance(0)
+  assert.equal(signal.aborted, false)
+  stopClient()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(signal.aborted)
+  assert.equal(pending.size, 0)
+})
 
 test('disabling during confirmation closes the dialog and leaves the guest intact', async t => {
   const { guest, run, open, stopClient, dispose } = await clientFixture(t, 'http://localhost/')

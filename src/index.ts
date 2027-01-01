@@ -44,6 +44,12 @@ export function apply(ctx: Context) {
     if (method === 'poll') {
       if (locale) foreground = { session: body.session, locale }
       if (!job || job.peerId) return { ok: true, value: null }
+      if ('ambiguous' in body && body.ambiguous === true) {
+        job.finish(new Error(hostText(locale ?? job.locale,
+          '当前会话属于多个工作区，操作未执行，请在单一工作区内重新打开会话',
+          'No action taken. Reopen this session in a single workspace.')))
+        return { ok: true, value: null }
+      }
       job.peerId = peer.id
       job.locale = locale ?? job.locale
       return { ok: true, value: job.action ? { id: job.id, action: job.action } : job.id }

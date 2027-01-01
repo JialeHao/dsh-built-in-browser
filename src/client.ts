@@ -14,14 +14,14 @@ import { isMainFrameNavigation, locate, sidebarReader } from './sidebar.js'
 
 export const inject = ['connection', 'workspaces', 'sidebarRight', 'slots']
 
-type Sidebar = Pick<Context['sidebarRight'], 'commandTarget' | 'openTabs' | 'openTab'>
+type Sidebar = Pick<Context['sidebarRight'], 'commandTarget' | 'openTabs' | 'openTab' | 'mounted'>
 
 // Mirror the desktop guest's storage scope without sending local paths over RPC.
 function workspaceKey(list: WorkspaceSource, session: SessionId) {
   const snapshot = list.getSnapshot()
   if (snapshot.phase !== 'ready') return
   const owners = snapshot.items.filter(item => item.sessionIds.includes(session))
-  if (owners.length > 1) return
+  if (owners.length > 1) return null
   return owners.length ? 'cwd:' + owners[0].path : 'session:' + session
 }
 
@@ -184,15 +184,25 @@ export function apply(ctx: Context) {
       document.addEventListener(event, takeover, { capture: true, signal: lifetime })
     }
     async function call(method: string, payload: object) {
-      const result = await connection.rpc.call('/dsh-built-in-browser-v1', method, { ...payload, locale: language() },
-        AbortSignal.any([lifetime, AbortSignal.timeout(5000)]))
-      if (!result.ok) throw new Error(result.error.message)
-      return result.value
+      lifetime.throwIfAborted()
+      const controller = new AbortController()
+      const abort = () => controller.abort()
+      const timeout = setTimeout(abort, 5000)
+      lifetime.addEventListener('abort', abort, { once: true })
+      try {
+        const result = await connection.rpc.call('/dsh-built-in-browser-v1', method, { ...payload, locale: language() }, controller.signal)
+        if (!result.ok) throw new Error(result.error.message)
+        return result.value
+      } finally {
+        clearTimeout(timeout)
+        lifetime.removeEventListener('abort', abort)
+      }
     }
     async function execute(session: SessionId, key: string, id: string, action?: Action) {
       const controller = new AbortController()
-      const deadline = AbortSignal.timeout(29000)
-      const signal = AbortSignal.any([controller.signal, lifetime, deadline])
+      const expired = new DOMException('Request timed out', 'TimeoutError')
+      const deadline = setTimeout(() => controller.abort(expired), 29000)
+      const signal = AbortSignal.any([controller.signal, lifetime])
       const sessionKey = JSON.stringify([key, session])
       const request: Request = {
         session, sessionKey, lifetime, signal, paused,
@@ -216,6 +226,7 @@ export function apply(ctx: Context) {
           if (workspaceKey(list, session) !== key) request.cancel()
         })
         signal.addEventListener('abort', unsubscribe, { once: true })
+        signal.addEventListener('abort', sidebar.mounted.subscribe(request.cancel), { once: true })
         window.addEventListener('blur', request.cancel, { signal })
         monitor(request)
         text = await dispatch(request, sidebar, action)
@@ -225,7 +236,8 @@ export function apply(ctx: Context) {
           text = failure(error, action)
         }
       } finally {
-        if (deadline.aborted && signal.reason === deadline.reason) {
+        clearTimeout(deadline)
+        if (signal.reason === expired) {
           failed = true
           text = ui('内置浏览器请求超时，请先核对页面状态，勿重复提交', 'Request timed out. Check the page before trying again.')
         }
@@ -234,29 +246,60 @@ export function apply(ctx: Context) {
       }
     }
     let previousSession: string | undefined
+    let generation = 0
     async function poll() {
+      const start = generation
       const session = currentSession(sidebar)
       if (connection.state.getSnapshot() !== 'connected') return
       if (previousSession && previousSession !== session) await call('leave', { session: previousSession })
       previousSession = session
-      if (!session || currentSession(sidebar) !== session) return
+      if (!session || start !== generation || currentSession(sidebar) !== session) return
       const key = workspaceKey(list, session)
-      if (!key) return
+      if (key === undefined) return
+      if (key === null) {
+        await call('poll', { session, ambiguous: true })
+        return true
+      }
       const response = await call('poll', { session })
       const job = typeof response === 'string' ? { id: response } : response as { id: string; action?: Action } | null
-      if (typeof job?.id === 'string') await execute(session, key, job.id, job.action)
+      if (!job) return true
+      if (typeof job.id !== 'string') return
+      if (start !== generation) {
+        await call('reply', { session, id: job.id, text: null })
+        return
+      }
+      await execute(session, key, job.id, job.action)
     }
     let timer: ReturnType<typeof setTimeout>
-    async function tick() {
-      try {
-        await poll()
-      } catch {
-        // Retry on the next tick without logging page content.
-      }
-      if (!lifetime.aborted) timer = setTimeout(tick, 1000)
+    let idle = 0
+    let running = false
+    let queued = false
+    function wake() {
+      generation++
+      idle = 0
+      clearTimeout(timer)
+      if (running) queued = true
+      else timer = setTimeout(tick, 0)
     }
+    async function tick() {
+      running = true
+      queued = false
+      try {
+        idle = await poll() ? Math.min(idle + 1, 3) : 0
+      } catch {
+        idle = 0
+      }
+      running = false
+      // Stay below the host's 3.5 s claim deadline. Active requests keep a separate 1 s monitor.
+      if (!lifetime.aborted) timer = setTimeout(tick, queued ? 0 : idle >= 3 ? 2000 : 1000)
+    }
+    const unsubscribe = sidebar.mounted.subscribe(wake)
+    window.addEventListener('focus', wake, { signal: lifetime })
+    window.addEventListener('blur', wake, { signal: lifetime })
+    document.addEventListener('visibilitychange', wake, { signal: lifetime })
     void tick()
     return () => {
+      unsubscribe()
       lifetimeController.abort()
       clearTimeout(timer)
     }
