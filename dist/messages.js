@@ -9,3 +9,4 @@ export class BrowserError extends Error {
         super(ui(zh, en));
     }
 }
+//# sourceMappingURL=messages.js.map

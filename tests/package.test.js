@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import manifest from '../package.json' with { type: 'json' }
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
@@ -13,6 +13,24 @@ test('npm package, Cordis patch and desktop client share one module id', () => {
   assert.equal(manifest.devDependencies['@deepseek-ai/dsh-client-connection'], manifest.engines.dsh)
   assert.equal(manifest.devDependencies['@deepseek-ai/dsh-tools'], manifest.engines.dsh)
   assert.equal(manifest.dependencies?.['@deepseek-ai/dsh-tools'], undefined)
+  for (const [pkg, version] of Object.entries(manifest.devDependencies)) {
+    if (pkg.startsWith('@deepseek-ai/dsh-')) assert.equal(version, manifest.engines.dsh, pkg)
+  }
+})
+
+test('every generated module has a linked source map for the checked-in source', () => {
+  for (const file of readdirSync(new URL('../src/', import.meta.url)).filter(name => name.endsWith('.ts'))) {
+    const js = file.replace(/\.ts$/, '.js')
+    assert.ok(read('dist/' + js).trimEnd().endsWith('//# sourceMappingURL=' + js + '.map'), js)
+    const map = JSON.parse(read('dist/' + js + '.map'))
+    assert.equal(map.version, 3)
+    assert.ok(map.mappings.length > 0)
+    assert.ok(map.sources.includes('../src/' + file))
+    for (const [index, path] of map.sources.entries()) {
+      assert.match(path, /^\.\.\/src\/[\w-]+\.ts$/)
+      assert.equal(map.sourcesContent[index], read('dist/' + path), path)
+    }
+  }
 })
 
 test('client inject names the host client modules it reads', () => {

@@ -108,3 +108,4 @@ export function snapshotExcerpt(text, limit) {
     }
     return masked.slice(0, limit);
 }
+//# sourceMappingURL=preferences.js.map

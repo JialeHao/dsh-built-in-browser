@@ -842,10 +842,14 @@ function apply(ctx) {
   const desktop = window.dshDesktop;
   if (desktop?.protocolVersion !== 1 || !desktop.browser) return;
   const connection = ctx.get("connection");
-  const { list } = ctx.get("workspaces");
-  const sidebar = ctx.get("sidebarRight");
+  const workspaces = ctx.get("workspaces");
+  const sidebarService = ctx.get("sidebarRight");
+  const slots = ctx.get("slots");
+  if (!workspaces || !sidebarService || !slots) return;
+  const sidebar = sidebarService;
+  const { list } = workspaces;
   const preferences = new Preferences();
-  registerSettings(ctx.get("slots"), preferences);
+  registerSettings(slots, preferences);
   ctx.effect(() => {
     const lifetimeController = new AbortController();
     const lifetime = lifetimeController.signal;
@@ -954,3 +958,4 @@ function apply(ctx) {
   }, "sidebar: desktop requests");
 }
 return module.exports; } });
+//# sourceMappingURL=client.js.map

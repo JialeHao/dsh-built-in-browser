@@ -1,15 +1,10 @@
 import type { SnapshotReader } from './tool.js'
 import { BrowserError } from './messages.js'
 
-interface Guest extends HTMLElement {
-  canGoBack(): boolean
-  canGoForward(): boolean
-  reload(): void
-  capturePage(): Promise<{ isEmpty(): boolean; toDataURL(): string }>
-  getURL(): string
-  loadURL(url: string): Promise<void>
-  executeJavaScript(script: string): Promise<unknown>
-}
+import type { WebviewTag } from 'electron'
+
+// Use the DOM listener overloads, including abortable listeners, on this custom element.
+type Guest = HTMLElement & Omit<WebviewTag, keyof HTMLElement>
 
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i
 const selector = '[data-sidebar-right-panel] [data-sidebar-right-tab] webview[data-sidebar-browser-frame="webview"]'

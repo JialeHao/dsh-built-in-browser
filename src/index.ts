@@ -1,10 +1,11 @@
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-app-boot'
 import type { ConnectionRpcHandler, HostConnectionHandle } from '@deepseek-ai/dsh-client-connection'
 import type { Action } from './actions.js'
 import { actionTools, snapshotTool } from './tool.js'
 
 export const name = 'dsh-built-in-browser'
-export const inject = ['tools', 'connection', 'webServer']
+export const inject = ['profileContext', 'tools', 'connection', 'webServer']
 
 interface Pending {
   id: string
@@ -14,6 +15,8 @@ interface Pending {
 }
 
 export function apply(ctx: Context) {
+  // Only the Desktop launcher provisions native sidebar guests.
+  if (ctx.get('profileContext')?.name !== 'desktop') return
   // The client module's type augmentation also types this host-side lookup.
   const connection = ctx.get('connection') as unknown as HostConnectionHandle
   const pending = new Map<string, Pending>()

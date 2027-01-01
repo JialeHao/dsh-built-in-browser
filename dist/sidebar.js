@@ -61,3 +61,4 @@ export function sidebarReader(root, read) {
         }
     };
 }
+//# sourceMappingURL=sidebar.js.map

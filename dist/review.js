@@ -82,3 +82,4 @@ export function previewImage(data, signal, guest) {
         show(dialog, signal, guest);
     }).finally(() => dialog.remove());
 }
+//# sourceMappingURL=review.js.map

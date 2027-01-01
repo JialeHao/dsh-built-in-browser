@@ -1,7 +1,10 @@
 import { actionTools, snapshotTool } from './tool.js';
 export const name = 'dsh-built-in-browser';
-export const inject = ['tools', 'connection', 'webServer'];
+export const inject = ['profileContext', 'tools', 'connection', 'webServer'];
 export function apply(ctx) {
+    // Only the Desktop launcher provisions native sidebar guests.
+    if (ctx.get('profileContext')?.name !== 'desktop')
+        return;
     // The client module's type augmentation also types this host-side lookup.
     const connection = ctx.get('connection');
     const pending = new Map();
@@ -70,3 +73,4 @@ export function apply(ctx) {
     for (const tool of actionTools(send))
         ctx.tools.register(tool);
 }
+//# sourceMappingURL=index.js.map

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { JSDOM } from 'jsdom'
 import { apply } from '../dist/index.js'
 
-function setup() {
+function setup(profile = 'desktop') {
   let handle, dispose
   const tools = new Map()
   const rpc = { handle(channel, fn) {
@@ -12,7 +12,7 @@ function setup() {
     handle = fn
   } }
   apply({
-    get: () => ({ rpc }),
+    get: name => name === 'profileContext' ? { name: profile } : { rpc },
     tools: { register(value) { tools.set(value.name, value) } },
     effect(init) { dispose = init() },
   })
@@ -22,8 +22,17 @@ function setup() {
   })
   const call = (method, body = {}, kind = 'owner', peerId = 'local') =>
     handle(method, { session: 's1', ...body }, new AbortController().signal, { id: peerId, principal: { kind } })
-  return { run, call, dispose, controller, tools }
+  return { run, call, dispose, controller, tools, handle }
 }
+
+test('web, CLI and unidentified profiles register no browser tools or RPC handler', () => {
+  for (const profile of ['web', 'cli', 'other', null]) {
+    const { tools, handle, dispose } = setup(profile)
+    assert.equal(tools.size, 0)
+    assert.equal(handle, undefined)
+    assert.equal(dispose, undefined)
+  }
+})
 
 test('owner claim is session scoped and can only be answered once', async () => {
   const { run, call } = setup()

@@ -1,5 +1,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
+import type { WorkspaceSource } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-browser/client'
+import type { DesktopBrowserBridge } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { invalidate, isPrivateHost, readReady, prepare, validateURL, type Action } from './actions.js'
 import { BrowserError, ui } from './messages.js'
 import { Preferences, redact } from './preferences.js'
@@ -9,22 +14,10 @@ import { isMainFrameNavigation, locate, sidebarReader } from './sidebar.js'
 
 export const inject = ['connection', 'workspaces', 'sidebarRight', 'slots']
 
-interface WorkspaceList {
-  getSnapshot(): {
-    phase: string
-    items: readonly { path: string; sessionIds: readonly string[] }[]
-  }
-  subscribe(listener: () => void): () => void
-}
-
-interface Sidebar {
-  commandTarget(element: null): { sessionId: string } | undefined
-  openTabs: { getSnapshot(): readonly { sessionId: string; kind: string }[] }
-  openTab(kind: 'browser', options: { params: { url: string } }): void
-}
+type Sidebar = Pick<Context['sidebarRight'], 'commandTarget' | 'openTabs' | 'openTab'>
 
 // Mirror the desktop guest's storage scope without sending local paths over RPC.
-function workspaceKey(list: WorkspaceList, session: string) {
+function workspaceKey(list: WorkspaceSource, session: SessionId) {
   const snapshot = list.getSnapshot()
   if (snapshot.phase !== 'ready') return
   const owners = snapshot.items.filter(item => item.sessionIds.includes(session))
@@ -163,14 +156,18 @@ function failure(error: unknown, action?: Action) {
 }
 
 export function apply(ctx: Context) {
-  const desktop = (window as Window & { dshDesktop?: { protocolVersion: number; browser?: unknown } }).dshDesktop
+  const desktop = (window as Window & { dshDesktop?: { protocolVersion: number; browser?: DesktopBrowserBridge } }).dshDesktop
   if (desktop?.protocolVersion !== 1 || !desktop.browser) return
   // Cordis merges host and renderer declarations for the same service name.
   const connection = ctx.get('connection') as unknown as ConnectionHandle
-  const { list } = ctx.get('workspaces') as { list: WorkspaceList }
-  const sidebar = ctx.get('sidebarRight') as Sidebar
+  const workspaces = ctx.get('workspaces')
+  const sidebarService = ctx.get('sidebarRight')
+  const slots = ctx.get('slots')
+  if (!workspaces || !sidebarService || !slots) return
+  const sidebar: Sidebar = sidebarService
+  const { list } = workspaces
   const preferences = new Preferences()
-  registerSettings(ctx.get('slots') as Parameters<typeof registerSettings>[0], preferences)
+  registerSettings(slots, preferences)
 
   ctx.effect(() => {
     const lifetimeController = new AbortController()
@@ -192,7 +189,7 @@ export function apply(ctx: Context) {
       if (!result.ok) throw new Error(result.error.message)
       return result.value
     }
-    async function execute(session: string, key: string, id: string, action?: Action) {
+    async function execute(session: SessionId, key: string, id: string, action?: Action) {
       const controller = new AbortController()
       const deadline = AbortSignal.timeout(29000)
       const signal = AbortSignal.any([controller.signal, lifetime, deadline])

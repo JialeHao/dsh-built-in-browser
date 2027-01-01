@@ -1,35 +1,15 @@
 import type { Preferences } from './preferences.js'
 import { ui } from './messages.js'
 
-// The desktop module loader supplies the same React instance as the host.
-declare function require(id: 'react'): {
-  createElement(tag: unknown, props: object | null, ...children: unknown[]): unknown
-  useId(): string
-  useSyncExternalStore<T>(subscribe: Preferences['subscribe'], snapshot: () => T): T
-}
-declare function require(id: '@deepseek-ai/dsh-client-ui-primitives/client'): {
-  Switch(props: {
-    checked: boolean
-    onChange(next: boolean): void
-    label: string
-    disabled?: boolean
-    title?: string
-    className?: string
-    autoFocus?: boolean
-    describedBy?: string
-  }): unknown
-}
+import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 
-interface Slots {
-  inject(name: string, register: () => unknown): unknown
-  register(options: { name: string; key: string }, component: () => unknown): unknown
-}
-
-export function registerSettings(slots: Slots, preferences: Preferences) {
+// Load the renderer's React instance lazily when the settings panel mounts.
+export function registerSettings(slots: Pick<SlotRegistry, 'register' | 'inject'>, preferences: Preferences) {
   const name = 'plugins.bundle.config'
   slots.inject(name, () => slots.register({ name, key: '@jialehao/dsh-built-in-browser' }, function Settings() {
-    const { createElement: h, useId, useSyncExternalStore } = require('react')
-    const { Switch } = require('@deepseek-ai/dsh-client-ui-primitives/client')
+    const { createElement: h, useId, useSyncExternalStore } = require('react') as typeof import('react')
+    const { Switch } = require('@deepseek-ai/dsh-client-ui-primitives/client') as typeof import('@deepseek-ai/dsh-client-ui-primitives/client')
     const mode = useSyncExternalStore(preferences.subscribe, preferences.mode)
     const descriptionId = useId()
     const label = ui('自动执行浏览器操作并发送网页内容', 'Automatically perform browser actions and send page content')

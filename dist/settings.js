@@ -1,4 +1,5 @@
 import { ui } from './messages.js';
+// Load the renderer's React instance lazily when the settings panel mounts.
 export function registerSettings(slots, preferences) {
     const name = 'plugins.bundle.config';
     slots.inject(name, () => slots.register({ name, key: '@jialehao/dsh-built-in-browser' }, function Settings() {
@@ -15,3 +16,4 @@ export function registerSettings(slots, preferences) {
         })));
     }));
 }
+//# sourceMappingURL=settings.js.map

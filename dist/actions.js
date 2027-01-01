@@ -426,3 +426,4 @@ function elementPrompt(action) {
         case 'type': return ui('填写 ', 'Type ') + JSON.stringify(action.text) + ui(' 到 ', ' in ');
     }
 }
+//# sourceMappingURL=actions.js.map
