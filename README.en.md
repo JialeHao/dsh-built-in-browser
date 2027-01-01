@@ -12,7 +12,7 @@ An offline script drives the plugin in the native DSH sidebar component. The lef
 
 ## Install
 
-Version 1.0.4 targets **DSH Desktop 0.4.0-rc.2**. Web and CLI hosts do not register the browser tools. This version passed Electron component tests and offline tool calls in the installed macOS app. Online model testing is pending.
+Version 1.0.4 targets **DSH Desktop 0.4.0-rc.2**. Web and CLI hosts do not register the browser tools. This version passed Electron component tests and offline tool calls in the installed macOS app. In a separate [online test](docs/desktop.md#在线模型验收), DeepSeek Flash completed three queries on the same local sample page. We also verified cancellation after manual takeover and stopping a running task.
 
 In the third-party plugin installer, enter `@jialehao/dsh-built-in-browser@1.0.4` to install from [npm](https://www.npmjs.com/package/@jialehao/dsh-built-in-browser/v/1.0.4). You can also download either installer from [GitHub Release v1.0.4](https://github.com/JialeHao/dsh-built-in-browser/releases/tag/v1.0.4). Enter the absolute path to the tgz prefixed with `file:`, or extract the zip and select the `package` directory. Keep only one installation source, restart DSH and check the switch.
 
