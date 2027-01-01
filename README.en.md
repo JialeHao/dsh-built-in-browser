@@ -8,7 +8,7 @@ Use the browser in the current DeepSeek Harness Desktop session’s right sideba
 
 ## Install
 
-Version 1.0.4 targets **DSH Desktop 0.4.0-rc.2**. Web and CLI hosts do not register the browser tools. The local candidate has passed Electron component tests and installation checks on macOS. Online model testing is pending.
+Version 1.0.4 targets **DSH Desktop 0.4.0-rc.2**. Web and CLI hosts do not register the browser tools. The local candidate passed Electron component tests and offline tool calls in the installed macOS app. Online model testing is pending.
 
 When available, download either installer from [GitHub Releases](https://github.com/JialeHao/dsh-built-in-browser/releases). In the third-party plugin installer, enter the absolute path to the tgz prefixed with `file:`, or extract the zip and select the `package` directory. Keep only one installation source, restart DSH and check the switch. npm publication is separate.
 
