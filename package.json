@@ -7,6 +7,8 @@
     "build": "tsc && node build.mjs",
     "format": "biome format --write src tests build.mjs",
     "format:check": "biome format src tests build.mjs",
+    "test:page": "node tests/desktop/serve.mjs",
+    "test:electron": "npm run build && electron tests/desktop/integration.cjs",
     "lint": "biome lint --error-on-warnings --diagnostic-level=warn src tests build.mjs",
     "test": "npm run format:check && npm run lint && npm run build && node --test tests/*.test.js"
   },

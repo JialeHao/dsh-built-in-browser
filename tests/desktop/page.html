@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8">
+  <title>DSH 侧栏测试</title>
+  <style>
+    body { font: 16px/1.6 system-ui, sans-serif; margin: 2rem auto; padding: 0 1rem; max-width: 34rem }
+    input, button { font: inherit; margin: .25rem; padding: .4rem }
+    output { display: block; margin-top: 1rem }
+  </style>
+  <main>
+    <h1>侧栏测试</h1>
+    <p>仅在此页显示测试结果。请只输入测试词。</p>
+    <input type="search" placeholder="测试词" aria-label="测试词" autocomplete="off">
+    <button type="button" id="search">查询</button>
+    <button type="button" id="sensitive">提交测试</button>
+    <output>尚未查询</output>
+  </main>
+  <script>
+    let queries = 0
+    let pointers = 0
+    const search = document.querySelector('#search')
+    const output = document.querySelector('output')
+    search.addEventListener('pointerdown', () => pointers++)
+    search.addEventListener('click', () => {
+      const text = document.querySelector('input').value
+      output.textContent = '结果 ' + text + '，查询 ' + ++queries + ' 次，按下 ' + pointers + ' 次'
+    })
+    document.querySelector('#sensitive').addEventListener('click', () => {
+      output.textContent = '已点击提交测试'
+    })
+  </script>
+</html>
